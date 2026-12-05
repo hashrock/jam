@@ -8,7 +8,7 @@ import {
   type ElType,
   type LayoutMode,
   type Patch,
-} from './model'
+} from './model.ts'
 
 export type Op =
   | ({ op: 'create'; type: ElType; id?: string } & Record<string, unknown>)
