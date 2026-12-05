@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { COLOR_NAMES, COLORS, type ElType } from '../board/model'
 import type { SessionUser } from '../user'
+import { publishBoard, renameBoard, unpublishBoard } from './api'
 import {
   redo,
   setTool,
@@ -202,12 +203,7 @@ function TitleInput({ boardId, initial }: { boardId: string; initial: string }) 
   const save = async () => {
     const next = title.trim()
     if (!next || next === saved) return setTitle(saved)
-    const res = await fetch(`/api/boards/${boardId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: next }),
-    })
-    if (res.ok) setSaved(next)
+    if (await renameBoard(boardId, next)) setSaved(next)
     else setTitle(saved)
   }
   return (
@@ -233,25 +229,22 @@ function SharePanel({ boardId, publicId, onChange, onClose }: { boardId: string;
   const [copied, setCopied] = useState(false)
   const url = publicId ? `${location.origin}/p/${publicId}` : ''
 
-  const publish = async () => {
+  // 押している間はボタンを止める
+  const busyWhile = (f: () => Promise<void>) => async () => {
     setBusy(true)
     try {
-      const res = await fetch(`/api/boards/${boardId}/publish`, { method: 'POST' })
-      if (res.ok) onChange(((await res.json()) as { publicId: string }).publicId)
+      await f()
     } finally {
       setBusy(false)
     }
   }
-
-  const unpublish = async () => {
-    setBusy(true)
-    try {
-      const res = await fetch(`/api/boards/${boardId}/publish`, { method: 'DELETE' })
-      if (res.ok) onChange(null)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const publish = busyWhile(async () => {
+    const id = await publishBoard(boardId)
+    if (id) onChange(id)
+  })
+  const unpublish = busyWhile(async () => {
+    if (await unpublishBoard(boardId)) onChange(null)
+  })
 
   const copy = async () => {
     await navigator.clipboard.writeText(url).catch(() => {})
