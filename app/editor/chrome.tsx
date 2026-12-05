@@ -27,6 +27,7 @@ import {
   tryCommit,
   undo,
   useBoardState,
+  useCanEdit,
 } from './store'
 import { useWebMcpAvailable } from './webmcp'
 
@@ -371,14 +372,14 @@ export function ViewerPill({ title }: { title: string }) {
 
 export function ConnectionStatus() {
   const connected = useBoardState((s) => s.connected)
-  const readOnly = useBoardState((s) => s.readOnly)
+  const canEdit = useCanEdit()
   const webmcp = useWebMcpAvailable()
   return (
     <div className="status">
       <span className={connected ? 'on' : 'off'} title={connected ? 'サーバーと同期中' : '再接続中。変更は接続し直したときに送られる'}>
         {connected ? '同期中' : 'オフライン'}
       </span>
-      {!readOnly && (
+      {canEdit && (
       <span
         className={webmcp ? 'on' : 'off'}
         title={webmcp ? 'このボードのツールを WebMCP で公開中' : 'WebMCP 非対応。chrome://flags/#enable-webmcp-testing を有効にすると使える'}

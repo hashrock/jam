@@ -9,7 +9,7 @@ import {
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from 'react'
 import { COLORS, DEFAULT_COLOR, type El, ELEMENT_SPECS, type ElType } from '../board/model'
 import { isWebUrl, normalizeUrl, URL_RE } from '../board/url'
-import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState } from './store'
+import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState, useCanEdit } from './store'
 
 export type ElNode = Node<{ el: El }>
 
@@ -59,6 +59,11 @@ function Markdown({ text }: { text: string }) {
 // ---------------------------------------------------------------------------
 // 編集
 
+/** 中身が空のときの案内。閲覧だけのときは何も出さない */
+function Placeholder() {
+  return useCanEdit() ? 'ダブルクリックで編集' : ''
+}
+
 function useEditing(id: string) {
   return useBoardState((s) => s.editing === id)
 }
@@ -94,7 +99,6 @@ function TextEditor({ value, onDone, className }: { value: string; onDone: (v: s
 /** 要素の本文（ELEMENT_SPECS の contentField）を表示し、編集中なら入力欄にする */
 function EditableText({ el, md }: { el: El; md?: boolean }) {
   const editing = useEditing(el.id)
-  const readOnly = useBoardState((s) => s.readOnly)
   const field = ELEMENT_SPECS[el.type].contentField
   const value = ((el as Record<string, unknown>)[field] as string | undefined) ?? ''
   if (editing)
@@ -106,7 +110,12 @@ function EditableText({ el, md }: { el: El; md?: boolean }) {
       />
     )
   if (field === 'code') return <pre className="code-body">{value}</pre>
-  if (!value) return <div className="placeholder">{readOnly ? '' : 'ダブルクリックで編集'}</div>
+  if (!value)
+    return (
+      <div className="placeholder">
+        <Placeholder />
+      </div>
+    )
   return md ? <Markdown text={value} /> : <div className="plain">{value}</div>
 }
 
@@ -184,7 +193,7 @@ const NoteNode = typedNode('note', ({ el, selected }) => (
 ))
 
 const TaskNode = typedNode('task', ({ el, selected }) => {
-  const readOnly = useBoardState((s) => s.readOnly)
+  const canEdit = useCanEdit()
   const c = colorOf(el)
   return (
     <NodeFrame el={el} selected={selected} className={el.done ? 'done' : ''} style={{ background: c.bg, borderColor: c.border }}>
@@ -192,7 +201,7 @@ const TaskNode = typedNode('task', ({ el, selected }) => {
         type="checkbox"
         className="nodrag"
         checked={!!el.done}
-        disabled={readOnly}
+        disabled={!canEdit}
         onChange={(e) => tryCommit([{ op: 'update', id: el.id, done: e.target.checked }])}
       />
       <EditableText el={el} md />
@@ -217,7 +226,6 @@ function LinkEditor({ el }: { el: ElOf<'link'> }) {
 
 const LinkNode = typedNode('link', ({ el, selected }) => {
   const editing = useEditing(el.id)
-  const readOnly = useBoardState((s) => s.readOnly)
   const c = colorOf(el)
   let host = el.url
   try {
@@ -232,7 +240,7 @@ const LinkNode = typedNode('link', ({ el, selected }) => {
         <LinkEditor el={el} />
       ) : (
         <>
-          <div className="link-title">{el.title || host || (readOnly ? '' : 'ダブルクリックで編集')}</div>
+          <div className="link-title">{el.title || host || <Placeholder />}</div>
           {el.url && (
             <a className="link-url nodrag" href={isWebUrl(el.url) ? el.url : undefined} target="_blank" rel="noreferrer">
               {host}

@@ -63,6 +63,9 @@ export function useBoardState<T>(select: (s: State) => T): T {
   return useSyncExternalStore(subscribe, () => select(state))
 }
 
+/** 盤面を変えられるか（共有リンクの閲覧では false） */
+export const useCanEdit = () => useBoardState((s) => !s.readOnly)
+
 // ---------------------------------------------------------------------------
 // 同期
 
