@@ -7,6 +7,7 @@ import {
   type El,
   type ElType,
   type LayoutMode,
+  type LayoutRequest,
   type Patch,
 } from './model.ts'
 import { isWebUrl } from './url.ts'
@@ -107,16 +108,125 @@ export function withIds(board: Board, ops: Op[]): Op[] {
   })
 }
 
-function validate(el: El, map: Map<string, El>, all: El[]) {
+/** obj の写しから、値が null のフィールドを消す（keys を渡したらその中だけ） */
+function stripNulls<T extends object>(obj: T, keys: Iterable<string> = Object.keys(obj)): T {
+  const out = { ...obj } as Record<string, unknown>
+  for (const k of keys) if (out[k] === null) delete out[k]
+  return out as T
+}
+
+/** 適用中の盤面。Map は挿入順を保ち、既存のキーへの set は位置を変えないので、配列と同じ並びになる */
+type Draft = { els: Map<string, El>; edges: Map<string, Edge>; layouts: LayoutRequest[] }
+
+/** els には検査する要素自身がもう入っている前提 */
+function validate(el: El, els: Map<string, El>) {
   if (el.color && !COLOR_NAMES.includes(el.color as Color))
     throw new Error(`unknown color "${el.color}". use one of: ${COLOR_NAMES.join(', ')}`)
   if (el.type === 'link' && el.url && !isWebUrl(el.url))
     throw new Error(`url must start with http:// or https:// (got "${el.url}")`)
   if (el.parent != null) {
-    const p = map.get(el.parent)
+    const p = els.get(el.parent)
     if (!p || p.type !== 'section') throw new Error(`parent "${el.parent}" is not a section`)
-    if (descendants(el.id, all).has(el.parent)) throw new Error(`parent "${el.parent}" would create a cycle`)
+    if (descendants(el.id, [...els.values()]).has(el.parent)) throw new Error(`parent "${el.parent}" would create a cycle`)
   }
+}
+
+type OpOf<K extends Op['op']> = Extract<Op, { op: K }>
+/** 1つの操作を d に適用する。戻り値は結果の ids に積む id（undefined なら積まない） */
+type Apply<K extends Op['op']> = (op: OpOf<K>, d: Draft) => string | undefined
+
+const applyCreate: Apply<'create'> = (op, d) => {
+  if (!Object.hasOwn(CREATE_FIELDS, op.type)) throw new Error(`unknown type "${op.type}"`)
+  const id = op.id!
+  if (d.els.has(id) || d.edges.has(id)) throw new Error(`id "${id}" already exists`)
+  const el = { ...pick(op, [...COMMON_FIELDS, ...CREATE_FIELDS[op.type]]), id, type: op.type } as El
+  if (el.type === 'section') el.title ??= ''
+  else if (el.type === 'code') el.code ??= ''
+  else if (el.type === 'link') el.url ??= ''
+  else el.text ??= ''
+  d.els.set(id, el)
+  validate(el, d.els)
+  return id
+}
+
+const applyUpdate: Apply<'update'> = (op, d) => {
+  const edge = d.edges.get(op.id)
+  if (edge) {
+    const next = stripNulls({ ...edge, ...pick(op, EDGE_FIELDS) } as Edge)
+    if (!d.els.has(next.from) || !d.els.has(next.to)) throw new Error('edge endpoints must be elements')
+    d.edges.set(op.id, next)
+    return op.id
+  }
+  const cur = d.els.get(op.id)
+  if (!cur) throw new Error(`no element or edge "${op.id}"`)
+  const patch = pick(op, [...COMMON_FIELDS, ...CREATE_FIELDS[cur.type]])
+  const next = stripNulls({ ...cur, ...patch } as El, Object.keys(patch))
+  // 親を変えて座標を指定しなかったら、新しい親の中で自動配置する
+  if ('parent' in patch && patch.parent !== cur.parent && !('x' in patch || 'y' in patch)) {
+    delete next.x
+    delete next.y
+  }
+  d.els.set(op.id, next)
+  validate(next, d.els)
+  return op.id
+}
+
+const applyDelete: Apply<'delete'> = (op, d) => {
+  // 存在しない id は無視する（親と子、ノードと接続エッジを同時に消すケース）
+  const gone = d.els.has(op.id) ? descendants(op.id, [...d.els.values()]) : new Set([op.id])
+  for (const id of gone) d.els.delete(id)
+  for (const e of d.edges.values()) if (gone.has(e.id) || gone.has(e.from) || gone.has(e.to)) d.edges.delete(e.id)
+  return op.id
+}
+
+const applyConnect: Apply<'connect'> = (op, d) => {
+  if (!d.els.has(op.from)) throw new Error(`no element "${op.from}"`)
+  if (!d.els.has(op.to)) throw new Error(`no element "${op.to}"`)
+  if (d.els.has(op.id!)) throw new Error(`id "${op.id}" is an element`)
+  const edge = { ...d.edges.get(op.id!), ...pick(op, EDGE_FIELDS), id: op.id } as Edge
+  d.edges.set(edge.id, edge)
+  return edge.id
+}
+
+const applyLayout: Apply<'layout'> = (op, d) => {
+  if (op.id && d.els.get(op.id)?.type !== 'section') throw new Error(`"${op.id}" is not a section`)
+  if (op.mode !== 'grid' && op.mode !== 'dag') throw new Error('mode must be "grid" or "dag"')
+  d.layouts.push(op.id ? { id: op.id, mode: op.mode } : { mode: op.mode })
+  return op.id ?? ''
+}
+
+const applyPatch: Apply<'patch'> = (op, d) => {
+  for (const [id, el] of Object.entries(op.elements ?? {})) {
+    if (el && el.id !== id) throw new Error(`patch key "${id}" does not match element id`)
+    if (el) d.els.set(id, el)
+    else d.els.delete(id)
+  }
+  for (const [id, edge] of Object.entries(op.edges ?? {})) {
+    if (edge) d.edges.set(id, edge)
+    else d.edges.delete(id)
+  }
+  for (const [id, c] of Object.entries(op.coords ?? {})) {
+    const e = d.els.get(id)
+    if (!e) continue
+    const next = { ...e } as El & { h?: number }
+    for (const k of ['x', 'y', 'w', 'h'] as const) {
+      if (typeof c[k] !== 'number') continue
+      if (k === 'h' && e.type !== 'section') continue
+      next[k] = c[k]
+    }
+    d.els.set(id, next)
+  }
+  if (op.clearLayouts) d.layouts = []
+  return undefined
+}
+
+const APPLY: { [K in Op['op']]: Apply<K> } = {
+  create: applyCreate,
+  update: applyUpdate,
+  delete: applyDelete,
+  connect: applyConnect,
+  layout: applyLayout,
+  patch: applyPatch,
 }
 
 /**
@@ -125,118 +235,25 @@ function validate(el: El, map: Map<string, El>, all: El[]) {
  */
 export function applyOps(board: Board, input: Op[]): { board: Board; ids: string[] } {
   const ops = withIds(board, input)
-  let els = [...board.elements]
-  let edges = [...board.edges]
-  let layouts = [...(board.layouts ?? [])]
+  const d: Draft = {
+    els: new Map(board.elements.map((e) => [e.id, e])),
+    edges: new Map(board.edges.map((e) => [e.id, e])),
+    layouts: [...(board.layouts ?? [])],
+  }
   const ids: string[] = []
 
   ops.forEach((op, i) => {
     try {
-      const map = new Map(els.map((e) => [e.id, e]))
-      const edgeIds = new Set(edges.map((e) => e.id))
-      switch (op.op) {
-        case 'create': {
-          if (!Object.hasOwn(CREATE_FIELDS, op.type)) throw new Error(`unknown type "${op.type}"`)
-          const id = op.id!
-          if (map.has(id) || edgeIds.has(id)) throw new Error(`id "${id}" already exists`)
-          const el = { ...pick(op, [...COMMON_FIELDS, ...CREATE_FIELDS[op.type]]), id, type: op.type } as El
-          if (el.type === 'section') el.title ??= ''
-          else if (el.type === 'code') el.code ??= ''
-          else if (el.type === 'link') el.url ??= ''
-          else el.text ??= ''
-          validate(el, new Map([...map, [id, el]]), [...els, el])
-          els.push(el)
-          ids.push(id)
-          break
-        }
-        case 'update': {
-          const edge = edges.find((e) => e.id === op.id)
-          if (edge) {
-            const next = { ...edge, ...pick(op, EDGE_FIELDS) } as Edge
-            for (const [k, v] of Object.entries(next)) if (v === null) delete (next as Record<string, unknown>)[k]
-            if (!map.has(next.from) || !map.has(next.to)) throw new Error('edge endpoints must be elements')
-            edges = edges.map((e) => (e.id === op.id ? next : e))
-            ids.push(op.id)
-            break
-          }
-          const cur = map.get(op.id)
-          if (!cur) throw new Error(`no element or edge "${op.id}"`)
-          const patch = pick(op, [...COMMON_FIELDS, ...CREATE_FIELDS[cur.type]])
-          const next = { ...cur, ...patch } as El
-          for (const [k, v] of Object.entries(patch)) if (v === null) delete (next as Record<string, unknown>)[k]
-          // 親を変えて座標を指定しなかったら、新しい親の中で自動配置する
-          if ('parent' in patch && patch.parent !== cur.parent && !('x' in patch || 'y' in patch)) {
-            delete next.x
-            delete next.y
-          }
-          validate(next, map, els)
-          els = els.map((e) => (e.id === op.id ? next : e))
-          ids.push(op.id)
-          break
-        }
-        case 'delete': {
-          // 存在しない id は無視する（親と子、ノードと接続エッジを同時に消すケース）
-          const gone = map.has(op.id) ? descendants(op.id, els) : new Set([op.id])
-          els = els.filter((e) => !gone.has(e.id))
-          edges = edges.filter((e) => !gone.has(e.id) && !gone.has(e.from) && !gone.has(e.to))
-          ids.push(op.id)
-          break
-        }
-        case 'connect': {
-          if (!map.has(op.from)) throw new Error(`no element "${op.from}"`)
-          if (!map.has(op.to)) throw new Error(`no element "${op.to}"`)
-          if (map.has(op.id!)) throw new Error(`id "${op.id}" is an element`)
-          const existing = edges.find((e) => e.id === op.id)
-          const edge = { ...existing, ...pick(op, EDGE_FIELDS), id: op.id } as Edge
-          edges = existing ? edges.map((e) => (e.id === edge.id ? edge : e)) : [...edges, edge]
-          ids.push(edge.id)
-          break
-        }
-        case 'layout': {
-          if (op.id && map.get(op.id)?.type !== 'section') throw new Error(`"${op.id}" is not a section`)
-          if (op.mode !== 'grid' && op.mode !== 'dag') throw new Error('mode must be "grid" or "dag"')
-          layouts.push(op.id ? { id: op.id, mode: op.mode } : { mode: op.mode })
-          ids.push(op.id ?? '')
-          break
-        }
-        case 'patch': {
-          for (const [id, el] of Object.entries(op.elements ?? {})) {
-            if (el && el.id !== id) throw new Error(`patch key "${id}" does not match element id`)
-            const exists = els.some((e) => e.id === id)
-            if (!el) els = els.filter((e) => e.id !== id)
-            else els = exists ? els.map((e) => (e.id === id ? el : e)) : [...els, el]
-          }
-          for (const [id, edge] of Object.entries(op.edges ?? {})) {
-            const exists = edges.some((e) => e.id === id)
-            if (!edge) edges = edges.filter((e) => e.id !== id)
-            else edges = exists ? edges.map((e) => (e.id === id ? edge : e)) : [...edges, edge]
-          }
-          if (op.coords) {
-            els = els.map((e) => {
-              const c = op.coords![e.id]
-              if (!c) return e
-              const next = { ...e } as El & { h?: number }
-              for (const k of ['x', 'y', 'w', 'h'] as const) {
-                if (typeof c[k] !== 'number') continue
-                if (k === 'h' && e.type !== 'section') continue
-                next[k] = c[k]
-              }
-              return next
-            })
-          }
-          if (op.clearLayouts) layouts = []
-          break
-        }
-        default:
-          throw new Error(`unknown op "${(op as { op: string }).op}"`)
-      }
+      if (!Object.hasOwn(APPLY, op.op)) throw new Error(`unknown op "${op.op}"`)
+      const id = (APPLY[op.op] as Apply<Op['op']>)(op, d)
+      if (id !== undefined) ids.push(id)
     } catch (e) {
       throw new Error(`ops[${i}]: ${(e as Error).message}`, { cause: e })
     }
   })
 
-  const next: Board = { elements: els, edges }
-  if (layouts.length) next.layouts = layouts
+  const next: Board = { elements: [...d.els.values()], edges: [...d.edges.values()] }
+  if (d.layouts.length) next.layouts = d.layouts
   return { board: sanitize(next), ids }
 }
 
