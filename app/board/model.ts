@@ -94,6 +94,9 @@ export const DEFAULT_COLOR: Partial<Record<ElType, Color>> = {
 
 export const emptyBoard = (): Board => ({ elements: [], edges: [] })
 
+/** 座標（x, y）が両方とも決まっている要素か。片方でも欠けていれば未配置で、自動配置の対象になる */
+export const isPlaced = <T extends { x?: number; y?: number }>(el: T): el is T & { x: number; y: number } =>
+  el.x != null && el.y != null
+
 /** 座標が未確定の要素か、未処理のレイアウト要求があるか */
-export const needsPlacement = (b: Board) =>
-  !!b.layouts?.length || b.elements.some((e) => e.x == null || e.y == null)
+export const needsPlacement = (b: Board) => !!b.layouts?.length || b.elements.some((e) => !isPlaced(e))
