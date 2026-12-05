@@ -1,8 +1,8 @@
 // コピー＆ペースト。クリップボードには jam 同士で読める JSON をテキストとして載せる
+import { absPos } from '../board/geometry'
 import type { Pos } from '../board/layout'
 import type { Board, Edge, El } from '../board/model'
 import { descendants, newId, type Op } from '../board/ops'
-import { absPos } from './store'
 
 const MARK = 'jam/clipboard@1'
 

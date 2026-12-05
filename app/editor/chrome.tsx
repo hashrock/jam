@@ -17,18 +17,11 @@ import {
   Workflow,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import type { Pos } from '../board/layout'
-import { COLOR_NAMES, COLORS, DEFAULT_SECTION_HEIGHT, DEFAULT_WIDTH, type El, type ElType } from '../board/model'
+import { COLOR_NAMES, COLORS, type ElType } from '../board/model'
 import type { SessionUser } from '../user'
 import {
-  absPos,
-  byId,
-  getState,
   redo,
-  setEditing,
-  setSelected,
   setTool,
-  sizeOf,
   type Tool,
   tryCommit,
   undo,
@@ -43,7 +36,6 @@ type ElementTool = {
   label: string
   key?: string
   icon: ReactNode
-  fields: Record<string, unknown>
 }
 
 const lucide = (Icon: LucideIcon) => <Icon size={20} strokeWidth={1.75} />
@@ -65,50 +57,14 @@ const ShapeIcon = () => (
 )
 
 export const ELEMENT_TOOLS: ElementTool[] = [
-  { type: 'note', label: '付箋', key: 'S', icon: <StickyIcon />, fields: { text: '' } },
-  { type: 'box', label: '図形', key: 'R', icon: <ShapeIcon />, fields: { text: '' } },
-  { type: 'text', label: 'テキスト', key: 'T', icon: lucide(Type), fields: { text: 'テキスト', size: 'lg' } },
-  { type: 'section', label: 'セクション', key: '⇧S', icon: <SectionIcon />, fields: { title: 'セクション', w: DEFAULT_WIDTH.section, h: DEFAULT_SECTION_HEIGHT } },
-  { type: 'task', label: 'タスク', icon: lucide(SquareCheck), fields: { text: '' } },
-  { type: 'link', label: 'リンク', icon: lucide(LinkIcon), fields: { url: '', title: '' } },
-  { type: 'code', label: 'コード', icon: lucide(Code), fields: { code: '', lang: 'ts' } },
+  { type: 'note', label: '付箋', key: 'S', icon: <StickyIcon /> },
+  { type: 'box', label: '図形', key: 'R', icon: <ShapeIcon /> },
+  { type: 'text', label: 'テキスト', key: 'T', icon: lucide(Type) },
+  { type: 'section', label: 'セクション', key: '⇧S', icon: <SectionIcon /> },
+  { type: 'task', label: 'タスク', icon: lucide(SquareCheck) },
+  { type: 'link', label: 'リンク', icon: lucide(LinkIcon) },
+  { type: 'code', label: 'コード', icon: lucide(Code) },
 ]
-
-/** その点を含む一番内側のセクション */
-export function sectionAt(p: Pos): El | undefined {
-  const board = getState().board
-  const map = byId(board)
-  let hit: El | undefined
-  for (const e of board.elements) {
-    if (e.type !== 'section') continue
-    const a = absPos(e.id, map)
-    const s = sizeOf(e)
-    if (p.x >= a.x && p.x <= a.x + s.width && p.y >= a.y && p.y <= a.y + s.height) hit = e // 後ろほど深い
-  }
-  return hit
-}
-
-/** 指定した点を中心に要素を置き、選択して編集を始める。セクションの上なら中に入れる */
-export function placeElement(type: ElType, p: Pos) {
-  const tool = ELEMENT_TOOLS.find((t) => t.type === type)
-  if (!tool) return
-  const w = DEFAULT_WIDTH[type] || 120
-  const parent = type === 'section' ? undefined : sectionAt(p)
-  const origin = parent ? absPos(parent.id, byId(getState().board)) : { x: 0, y: 0 }
-  const ids = tryCommit([
-    {
-      op: 'create',
-      type,
-      ...tool.fields,
-      parent: parent?.id,
-      x: Math.round(p.x - origin.x - w / 2),
-      y: Math.round(p.y - origin.y - 20),
-    },
-  ])
-  if (!ids.length) return
-  setSelected(ids)
-  setEditing(ids[0])
-}
 
 // ---------------------------------------------------------------------------
 // 下のツールバー
