@@ -1,5 +1,16 @@
 // エージェント向けのツール定義。ページの WebMCP とサーバーのリモート MCP で共有する
-import { COLOR_NAMES } from './model.ts'
+import { COLOR_NAMES, EL_TYPES, ELEMENT_SPECS } from './model.ts'
+
+/**
+ * 「- section {title}         container; ...」の一覧を ELEMENT_SPECS から作る。
+ * セクションの h は自動で伸びるのでエージェントには案内しない
+ */
+const ELEMENT_LINES = EL_TYPES.map((t) => {
+  const { fields, doc } = ELEMENT_SPECS[t]
+  const shown = (fields as readonly string[]).filter((f) => f !== 'h')
+  return `- ${t.padEnd(8)}${`{${shown.join(', ')}}`.padEnd(16)}${doc}`.trimEnd()
+}).join('\n')
+
 
 export const APPLY_DOC = `Apply a batch of operations to a jam board atomically (one undo step). If any op is invalid, nothing changes and the error names the failing op.
 
@@ -11,13 +22,7 @@ Ops:
 - {op:"layout", id?, mode:"grid"|"dag"}   (re-arrange children of section id, or top level if omitted; dag = left-to-right dependency graph using edges)
 
 Element types and fields:
-- section {title}         container; put related items inside via parent
-- note    {text}          markdown-lite: "# heading", "- bullet", **bold**, \`code\`, URLs
-- task    {text, done}    TODO item with checkbox
-- link    {url, title}    issue / PR / doc link (url must be http:// or https://)
-- box     {text, shape}   diagram node; shape: rect | round | ellipse | diamond | db
-- code    {code, lang}
-- text    {text, size}    heading/label without background; size: sm | md | lg | xl
+${ELEMENT_LINES}
 
 colors: ${COLOR_NAMES.join(', ')}
 

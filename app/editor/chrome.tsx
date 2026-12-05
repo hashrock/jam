@@ -17,7 +17,7 @@ import {
   Workflow,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { COLOR_NAMES, COLORS, type ElType } from '../board/model'
+import { COLOR_NAMES, COLORS, type ElType, type Shape, SHAPES, TEXT_SIZES, type TextSize } from '../board/model'
 import type { SessionUser } from '../user'
 import { publishBoard, renameBoard, unpublishBoard } from './api'
 import {
@@ -117,6 +117,9 @@ export function Toolbar() {
 // ---------------------------------------------------------------------------
 // 選択中の要素の上に出るバー
 
+const SHAPE_LABELS: Record<Shape, string> = { rect: '四角', round: '角丸', ellipse: '楕円', diamond: 'ひし形', db: 'DB' }
+const TEXT_SIZE_LABELS: Record<TextSize, string> = { sm: '小', md: '中', lg: '大', xl: '特大' }
+
 export function SelectionBar() {
   const board = useBoardState((s) => s.board)
   const selected = useBoardState((s) => s.selected)
@@ -141,15 +144,9 @@ export function SelectionBar() {
         <>
           <span className="sep" />
           <select value={single.shape ?? 'round'} onChange={(e) => patch({ shape: e.target.value })} title="形">
-            {[
-              ['rect', '四角'],
-              ['round', '角丸'],
-              ['ellipse', '楕円'],
-              ['diamond', 'ひし形'],
-              ['db', 'DB'],
-            ].map(([v, l]) => (
+            {SHAPES.map((v) => (
               <option key={v} value={v}>
-                {l}
+                {SHAPE_LABELS[v]}
               </option>
             ))}
           </select>
@@ -159,14 +156,9 @@ export function SelectionBar() {
         <>
           <span className="sep" />
           <select value={single.size ?? 'md'} onChange={(e) => patch({ size: e.target.value })} title="文字の大きさ">
-            {[
-              ['sm', '小'],
-              ['md', '中'],
-              ['lg', '大'],
-              ['xl', '特大'],
-            ].map(([v, l]) => (
+            {TEXT_SIZES.map((v) => (
               <option key={v} value={v}>
-                {l}
+                {TEXT_SIZE_LABELS[v]}
               </option>
             ))}
           </select>

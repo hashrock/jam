@@ -7,7 +7,7 @@ import {
   Position,
 } from '@xyflow/react'
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from 'react'
-import { COLORS, DEFAULT_COLOR, type El } from '../board/model'
+import { COLORS, DEFAULT_COLOR, type El, ELEMENT_SPECS, type ElType } from '../board/model'
 import { isWebUrl, normalizeUrl, URL_RE } from '../board/url'
 import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState } from './store'
 
@@ -91,9 +91,11 @@ function TextEditor({ value, onDone, className }: { value: string; onDone: (v: s
   )
 }
 
-function EditableText({ el, field, md }: { el: El; field: 'text' | 'title' | 'code'; md?: boolean }) {
+/** 要素の本文（ELEMENT_SPECS の contentField）を表示し、編集中なら入力欄にする */
+function EditableText({ el, md }: { el: El; md?: boolean }) {
   const editing = useEditing(el.id)
   const readOnly = useBoardState((s) => s.readOnly)
+  const field = ELEMENT_SPECS[el.type].contentField
   const value = ((el as Record<string, unknown>)[field] as string | undefined) ?? ''
   if (editing)
     return (
@@ -177,7 +179,7 @@ function NodeFrame({
 
 const NoteNode = typedNode('note', ({ el, selected }) => (
   <NodeFrame el={el} selected={selected} style={{ background: colorOf(el).bg }}>
-    <EditableText el={el} field="text" md />
+    <EditableText el={el} md />
   </NodeFrame>
 ))
 
@@ -193,7 +195,7 @@ const TaskNode = typedNode('task', ({ el, selected }) => {
         disabled={readOnly}
         onChange={(e) => tryCommit([{ op: 'update', id: el.id, done: e.target.checked }])}
       />
-      <EditableText el={el} field="text" md />
+      <EditableText el={el} md />
     </NodeFrame>
   )
 })
@@ -260,7 +262,7 @@ const BoxNode = typedNode('box', ({ el, selected }) => {
           )}
         </svg>
       )}
-      <EditableText el={el} field="text" />
+      <EditableText el={el} />
     </NodeFrame>
   )
 })
@@ -268,13 +270,13 @@ const BoxNode = typedNode('box', ({ el, selected }) => {
 const CodeNode = typedNode('code', ({ el, selected }) => (
   <NodeFrame el={el} selected={selected}>
     <div className="code-lang">{el.lang ?? 'code'}</div>
-    <EditableText el={el} field="code" />
+    <EditableText el={el} />
   </NodeFrame>
 ))
 
 const TextNode = typedNode('text', ({ el, selected }) => (
   <NodeFrame el={el} selected={selected} resizable={false} className={`tsize-${el.size ?? 'md'}`}>
-    <EditableText el={el} field="text" />
+    <EditableText el={el} />
   </NodeFrame>
 ))
 
@@ -300,12 +302,13 @@ const SectionNode = typedNode('section', ({ el, selected }) => {
         onResizeEnd={commitOverlay}
       />
       <div className="section-title" style={{ background: c.bg }}>
-        <EditableText el={el} field="title" />
+        <EditableText el={el} />
       </div>
     </NodeFrame>
   )
 })
 
+/** React Flow のノードの type = 要素の種類。種類を足したらここにも足す（足りなければ型エラー） */
 export const nodeTypes = {
   section: SectionNode,
   note: NoteNode,
@@ -314,4 +317,4 @@ export const nodeTypes = {
   box: BoxNode,
   code: CodeNode,
   text: TextNode,
-}
+} satisfies Record<ElType, unknown>

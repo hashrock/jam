@@ -6,6 +6,8 @@ import {
   type Edge,
   type El,
   type ElType,
+  EL_TYPES,
+  ELEMENT_SPECS,
   type LayoutMode,
   type LayoutRequest,
   type Patch,
@@ -32,19 +34,12 @@ export type Op =
 
 export type Coords = { x?: number; y?: number; w?: number; h?: number }
 
-const CREATE_FIELDS: Record<ElType, string[]> = {
-  section: ['title', 'h'],
-  note: ['text'],
-  task: ['text', 'done'],
-  link: ['url', 'title'],
-  box: ['text', 'shape'],
-  code: ['code', 'lang'],
-  text: ['text', 'size'],
-}
+/** 種類ごとに受け付けるフィールド */
+const CREATE_FIELDS = Object.fromEntries(EL_TYPES.map((t) => [t, ELEMENT_SPECS[t].fields])) as Record<ElType, readonly string[]>
 const COMMON_FIELDS = ['parent', 'x', 'y', 'w', 'color']
 const EDGE_FIELDS = ['from', 'to', 'label', 'dashed']
 
-function pick(src: Record<string, unknown>, keys: string[]) {
+function pick(src: Record<string, unknown>, keys: readonly string[]) {
   const out: Record<string, unknown> = {}
   for (const k of keys) if (k in src) out[k] = src[k]
   return out
@@ -140,10 +135,7 @@ const applyCreate: Apply<'create'> = (op, d) => {
   const id = op.id!
   if (d.els.has(id) || d.edges.has(id)) throw new Error(`id "${id}" already exists`)
   const el = { ...pick(op, [...COMMON_FIELDS, ...CREATE_FIELDS[op.type]]), id, type: op.type } as El
-  if (el.type === 'section') el.title ??= ''
-  else if (el.type === 'code') el.code ??= ''
-  else if (el.type === 'link') el.url ??= ''
-  else el.text ??= ''
+  ;(el as Record<string, unknown>)[ELEMENT_SPECS[el.type].contentField] ??= ''
   d.els.set(id, el)
   validate(el, d.els)
   return id
