@@ -13,19 +13,20 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { absRect, contains } from '../board/geometry'
 import { DEFAULT_WIDTH, type El, type ElType, isPlaced, sectionSize } from '../board/model'
 import type { SessionUser } from '../user'
-import { BoardMenu, ConnectionStatus, DRAG_TYPE, ELEMENT_TOOLS, placeElement, SelectionBar, Toolbar, ViewerPill } from './chrome'
+import { BoardMenu, ConnectionStatus, DRAG_TYPE, ELEMENT_TOOLS, SelectionBar, Toolbar, ViewerPill } from './chrome'
 import { pasteOps, serialize } from './clipboard'
 import { FloatingEdge, type JamEdge } from './FloatingEdge'
 import { createMouseWheelDetector, stepZoomFactor, zoomAt } from './wheelZoom'
 import { type ElNode, nodeTypes } from './nodes'
 import {
-  absPos,
   byId,
   connect,
   dropElements,
   getState,
+  placeElement,
   redo,
   setEditing,
   setMeasured,
@@ -219,15 +220,14 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
     if (!start) return
     const a = screenToFlowPosition(start)
     const b = screenToFlowPosition({ x: e.clientX, y: e.clientY })
-    const [x1, x2, y1, y2] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    const area = { x, y, width: Math.max(a.x, b.x) - x, height: Math.max(a.y, b.y) - y }
     const { board, selected } = getState()
     const map = byId(board)
     const next = [...selected].filter((id) => {
       const el = map.get(id)
-      if (el?.type !== 'section') return true
-      const p = absPos(id, map)
-      const s = sizeOf(el)
-      return p.x >= x1 && p.y >= y1 && p.x + s.width <= x2 && p.y + s.height <= y2
+      return el?.type !== 'section' || contains(area, absRect(id, map, sizeOf))
     })
     if (next.length !== selected.size) setSelected(next)
   }

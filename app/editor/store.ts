@@ -1,7 +1,8 @@
 // ブラウザ側の盤面。サーバー（BoardRoom）の正本に、まだ確認されていない自分の操作を重ねて表示する。
 import { useSyncExternalStore } from 'react'
+import { absPos, innermostSectionAt } from '../board/geometry'
 import { estimateSize, type Pos, type Size } from '../board/layout'
-import { type Board, DEFAULT_WIDTH, type El, type ElType, emptyBoard, isPlaced, needsPlacement, type Patch } from '../board/model'
+import { type Board, DEFAULT_SECTION_HEIGHT, DEFAULT_WIDTH, type El, type ElType, emptyBoard, isPlaced, needsPlacement, type Patch } from '../board/model'
 import { applyOps, descendants, diff, type Op, patchOp, withIds } from '../board/ops'
 import { growSections, placeBoard, placementOp, withSectionSize } from '../board/placement'
 import type { ClientMessage, ServerMessage } from '../board/protocol'
@@ -367,11 +368,37 @@ export function commitOverlay() {
 
 export const byId = (b: Board) => new Map(b.elements.map((e) => [e.id, e]))
 
-export function absPos(id: string, els: Map<string, El>): Pos {
-  const el = els.get(id)
-  if (!el) return { x: 0, y: 0 }
-  const p = el.parent ? absPos(el.parent, els) : { x: 0, y: 0 }
-  return { x: p.x + (el.x ?? 0), y: p.y + (el.y ?? 0) }
+/** ツールで新しく置く要素の初期値 */
+const NEW_ELEMENT_FIELDS: Record<ElType, Record<string, unknown>> = {
+  note: { text: '' },
+  box: { text: '' },
+  text: { text: 'テキスト', size: 'lg' },
+  section: { title: 'セクション', w: DEFAULT_WIDTH.section, h: DEFAULT_SECTION_HEIGHT },
+  task: { text: '' },
+  link: { url: '', title: '' },
+  code: { code: '', lang: 'ts' },
+}
+
+/** 指定した点を中心に要素を置き、選択して編集を始める。セクションの上なら中に入れる */
+export function placeElement(type: ElType, p: Pos) {
+  const fields = NEW_ELEMENT_FIELDS[type]
+  if (!fields) return
+  const w = DEFAULT_WIDTH[type] || 120
+  const parent = type === 'section' ? undefined : innermostSectionAt(p, state.board.elements, sizeOf)
+  const origin = parent ? absPos(parent.id, byId(state.board)) : { x: 0, y: 0 }
+  const ids = tryCommit([
+    {
+      op: 'create',
+      type,
+      ...fields,
+      parent: parent?.id,
+      x: Math.round(p.x - origin.x - w / 2),
+      y: Math.round(p.y - origin.y - 20),
+    },
+  ])
+  if (!ids.length) return
+  setSelected(ids)
+  setEditing(ids[0])
 }
 
 /** ドラッグの確定。落とした位置に応じて所属セクションも変える */
@@ -386,18 +413,12 @@ export function dropElements(ids: string[]) {
     if (!el) continue
     const abs = absPos(id, map)
     const size = sizeOf(el)
-    const cx = abs.x + size.width / 2
-    const cy = abs.y + size.height / 2
-    const excluded = descendants(id, els)
+    const center = { x: abs.x + size.width / 2, y: abs.y + size.height / 2 }
     let target: El | undefined
     // 一緒に動かした親の子は、親についていく
     if (!(el.parent && ids.includes(el.parent))) {
-      for (const s of els) {
-        if (s.type !== 'section' || excluded.has(s.id) || ids.includes(s.id)) continue
-        const p = absPos(s.id, map)
-        const ss = sizeOf(s)
-        if (cx >= p.x && cx <= p.x + ss.width && cy >= p.y && cy <= p.y + ss.height) target = s // 後ろほど深い
-      }
+      const exclude = new Set([...descendants(id, els), ...ids])
+      target = innermostSectionAt(center, els, sizeOf, exclude)
     } else {
       target = map.get(el.parent)
     }
