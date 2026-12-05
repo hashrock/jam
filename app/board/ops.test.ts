@@ -56,6 +56,8 @@ test('create: 不正な入力は拒否する', () => {
     [{ op: 'create', type: 'note', id: 'e' }, /id "e" already exists/],
     [{ op: 'create', type: 'note', id: 'z', color: 'mauve' }, /unknown color "mauve"/],
     [{ op: 'create', type: 'link', id: 'z', url: 'javascript:alert(1)' }, /url must start with http/],
+    [{ op: 'create', type: 'box', id: 'z', shape: 'foo' }, /unknown shape "foo"/],
+    [{ op: 'create', type: 'text', id: 'z', size: 'huge' }, /unknown size "huge"/],
     [{ op: 'create', type: 'note', id: 'z', parent: 'n' }, /parent "n" is not a section/],
     [{ op: 'create', type: 'note', id: 'z', parent: 'missing' }, /parent "missing" is not a section/],
   ]
@@ -128,6 +130,14 @@ test('update: 不正な入力は拒否する', () => {
   assert.throws(() => apply(base, [{ op: 'update', id: 's', parent: 's2' }]), /would create a cycle/)
   assert.throws(() => apply(base, [{ op: 'update', id: 's', parent: 's' }]), /would create a cycle/)
   assert.throws(() => apply(base, [{ op: 'update', id: 'n', color: 'mauve' }]), /unknown color/)
+  const shaped = board([
+    { id: 'b', type: 'box', text: '', shape: 'db' },
+    { id: 't', type: 'text', text: '', size: 'lg' },
+  ])
+  assert.throws(() => apply(shaped, [{ op: 'update', id: 'b', shape: 'star' }]), /unknown shape "star"/)
+  assert.throws(() => apply(shaped, [{ op: 'update', id: 't', size: 0 }]), /unknown size "0"/)
+  // null で消すのは許す（既定の形・大きさに戻る）
+  assert.deepEqual(apply(shaped, [{ op: 'update', id: 'b', shape: null }]).board.elements[0], { id: 'b', type: 'box', text: '' })
 })
 
 // ---------------------------------------------------------------------------

@@ -11,6 +11,8 @@ import {
   type LayoutMode,
   type LayoutRequest,
   type Patch,
+  SHAPES,
+  TEXT_SIZES,
 } from './model.ts'
 import { isWebUrl } from './url.ts'
 
@@ -117,6 +119,10 @@ type Draft = { els: Map<string, El>; edges: Map<string, Edge>; layouts: LayoutRe
 function validate(el: El, els: Map<string, El>) {
   if (el.color && !COLOR_NAMES.includes(el.color as Color))
     throw new Error(`unknown color "${el.color}". use one of: ${COLOR_NAMES.join(', ')}`)
+  if (el.type === 'box' && el.shape != null && !SHAPES.includes(el.shape))
+    throw new Error(`unknown shape "${el.shape}". use one of: ${SHAPES.join(', ')}`)
+  if (el.type === 'text' && el.size != null && !TEXT_SIZES.includes(el.size))
+    throw new Error(`unknown size "${el.size}". use one of: ${TEXT_SIZES.join(', ')}`)
   if (el.type === 'link' && el.url && !isWebUrl(el.url))
     throw new Error(`url must start with http:// or https:// (got "${el.url}")`)
   if (el.parent != null) {
