@@ -75,6 +75,15 @@ export const DEFAULT_WIDTH: Record<ElType, number> = {
   text: 0, // 0 = 内容に合わせる
 }
 
+/** h を持たないセクションの高さ */
+export const DEFAULT_SECTION_HEIGHT = 400
+
+/** セクションの寸法は計測せず、要素自身の w/h（なければ既定値）で決まる */
+export const sectionSize = (el: SectionEl): { width: number; height: number } => ({
+  width: el.w ?? DEFAULT_WIDTH.section,
+  height: el.h ?? DEFAULT_SECTION_HEIGHT,
+})
+
 export const DEFAULT_COLOR: Partial<Record<ElType, Color>> = {
   note: 'yellow',
   task: 'white',

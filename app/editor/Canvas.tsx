@@ -13,7 +13,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DEFAULT_WIDTH, type El, type ElType } from '../board/model'
+import { DEFAULT_WIDTH, type El, type ElType, sectionSize } from '../board/model'
 import type { SessionUser } from '../user'
 import { BoardMenu, ConnectionStatus, DRAG_TYPE, ELEMENT_TOOLS, placeElement, SelectionBar, Toolbar, ViewerPill } from './chrome'
 import { pasteOps, serialize } from './clipboard'
@@ -63,7 +63,7 @@ function toNode(raw: El, overlay: object | undefined, selected: boolean, measure
     selected,
     measured,
     ...(el.type === 'section'
-      ? { width, height: el.h ?? 400 }
+      ? sectionSize(el)
       : { style: { width: width || undefined, visibility: unplaced ? 'hidden' : undefined } }),
   }
 }

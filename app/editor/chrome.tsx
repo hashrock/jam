@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Pos } from '../board/layout'
-import { COLOR_NAMES, COLORS, DEFAULT_WIDTH, type El, type ElType } from '../board/model'
+import { COLOR_NAMES, COLORS, DEFAULT_SECTION_HEIGHT, DEFAULT_WIDTH, type El, type ElType } from '../board/model'
 import type { SessionUser } from '../user'
 import {
   absPos,
@@ -68,7 +68,7 @@ export const ELEMENT_TOOLS: ElementTool[] = [
   { type: 'note', label: '付箋', key: 'S', icon: <StickyIcon />, fields: { text: '' } },
   { type: 'box', label: '図形', key: 'R', icon: <ShapeIcon />, fields: { text: '' } },
   { type: 'text', label: 'テキスト', key: 'T', icon: lucide(Type), fields: { text: 'テキスト', size: 'lg' } },
-  { type: 'section', label: 'セクション', key: '⇧S', icon: <SectionIcon />, fields: { title: 'セクション', w: 640, h: 400 } },
+  { type: 'section', label: 'セクション', key: '⇧S', icon: <SectionIcon />, fields: { title: 'セクション', w: DEFAULT_WIDTH.section, h: DEFAULT_SECTION_HEIGHT } },
   { type: 'task', label: 'タスク', icon: lucide(SquareCheck), fields: { text: '' } },
   { type: 'link', label: 'リンク', icon: lucide(LinkIcon), fields: { url: '', title: '' } },
   { type: 'code', label: 'コード', icon: lucide(Code), fields: { code: '', lang: 'ts' } },
@@ -92,7 +92,7 @@ export function sectionAt(p: Pos): El | undefined {
 export function placeElement(type: ElType, p: Pos) {
   const tool = ELEMENT_TOOLS.find((t) => t.type === type)
   if (!tool) return
-  const w = type === 'section' ? 640 : DEFAULT_WIDTH[type] || 120
+  const w = DEFAULT_WIDTH[type] || 120
   const parent = type === 'section' ? undefined : sectionAt(p)
   const origin = parent ? absPos(parent.id, byId(getState().board)) : { x: 0, y: 0 }
   const ids = tryCommit([

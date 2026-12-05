@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 import { estimateSize, type Pos, type Size } from '../board/layout'
 import { type Board, DEFAULT_WIDTH, type El, type ElType, emptyBoard, needsPlacement, type Patch } from '../board/model'
 import { applyOps, descendants, diff, type Op, patchOp, withIds } from '../board/ops'
-import { growSections, placeBoard, placementOp } from '../board/placement'
+import { growSections, placeBoard, placementOp, withSectionSize } from '../board/placement'
 import type { ClientMessage, ServerMessage } from '../board/protocol'
 
 type Overlay = Partial<{ x: number; y: number; w: number; h: number }>
@@ -275,10 +275,10 @@ export function redo() {
 // ---------------------------------------------------------------------------
 // 寸法と自動配置（primary のタブだけが行う。結果は座標だけの上書きとして送る）
 
-export function sizeOf(el: El): Size {
-  if (el.type === 'section') return { width: el.w ?? DEFAULT_WIDTH.section, height: el.h ?? 400 }
-  return state.measured.get(el.id) ?? estimateSize(el, el.w ?? DEFAULT_WIDTH[el.type])
-}
+/** 要素の実寸。セクションは自身の w/h、それ以外は計測値（なければ概算） */
+export const sizeOf: (el: El) => Size = withSectionSize(
+  (el) => state.measured.get(el.id) ?? estimateSize(el, el.w ?? DEFAULT_WIDTH[el.type]),
+)
 
 let placeTimer: number | undefined
 let placeDeadline = 0

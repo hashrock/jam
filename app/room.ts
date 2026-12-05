@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { estimateSize } from "./board/layout";
 import { type Board, DEFAULT_WIDTH, type El, emptyBoard, needsPlacement } from "./board/model";
 import { applyOps, diff, type Op } from "./board/ops";
-import { placeBoard, placementOp, type SizeOf } from "./board/placement";
+import { placeBoard, placementOp, type SizeOf, withSectionSize } from "./board/placement";
 import type { ClientMessage, ServerMessage } from "./board/protocol";
 import type { Bindings } from "./global.d";
 
@@ -52,7 +52,7 @@ export class BoardRoom extends DurableObject<Bindings> {
     return {
       version: this.version,
       elements: this.board.elements.map((e) => {
-        const { width, height } = e.type === "section" ? { width: e.w ?? DEFAULT_WIDTH.section, height: e.h ?? 400 } : sizeOf(e);
+        const { width, height } = sizeOf(e);
         const { w: _w, h: _h, ...rest } = e as El & { h?: number };
         return { ...rest, x: Math.round(e.x ?? 0), y: Math.round(e.y ?? 0), w: Math.round(width), h: Math.round(height) };
       }),
@@ -185,10 +185,10 @@ export class BoardRoom extends DurableObject<Bindings> {
   }
 
   private sizeOf(): SizeOf {
-    return (el) => {
+    return withSectionSize((el) => {
       const s = this.sizes[el.id];
       return s ? { width: s[0], height: s[1] } : estimateSize(el, el.w ?? DEFAULT_WIDTH[el.type]);
-    };
+    });
   }
 
   private async placeOnServer() {
