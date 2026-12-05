@@ -1,22 +1,14 @@
 // WebMCP: ボードを開いているページが、そのボードを操作するツールを公開する
 // https://developer.chrome.com/docs/ai/webmcp/imperative-api
 import { useSyncExternalStore } from 'react'
-import type { El } from '../board/model'
 import type { Op } from '../board/ops'
+import { agentSnapshot } from '../board/snapshot'
 import { pageTools } from '../board/tools'
 import { commit, getState, settled, sizeOf } from './store'
 
 /** エージェント向けの盤面。座標は親からの相対値、w/h は実寸 */
 export function getBoard() {
-  const { elements, edges } = getState().board
-  return {
-    elements: elements.map((e) => {
-      const { width, height } = sizeOf(e)
-      const { w: _w, h: _h, ...rest } = e as El & { h?: number }
-      return { ...rest, x: Math.round(e.x ?? 0), y: Math.round(e.y ?? 0), w: Math.round(width), h: Math.round(height) }
-    }),
-    edges,
-  }
+  return agentSnapshot(getState().board, sizeOf)
 }
 
 async function call(name: string, input: unknown) {

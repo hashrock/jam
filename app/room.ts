@@ -2,10 +2,11 @@
 // エージェント（Worker 経由の RPC）からの操作を同じ順序で適用して配る。
 import { DurableObject } from "cloudflare:workers";
 import { estimateSize } from "./board/layout";
-import { type Board, DEFAULT_WIDTH, type El, emptyBoard, needsPlacement } from "./board/model";
+import { type Board, DEFAULT_WIDTH, emptyBoard, needsPlacement } from "./board/model";
 import { applyOps, diff, type Op } from "./board/ops";
 import { placeBoard, placementOp, type SizeOf, withSectionSize } from "./board/placement";
 import type { ClientMessage, ServerMessage } from "./board/protocol";
+import { agentSnapshot } from "./board/snapshot";
 import type { Bindings } from "./global.d";
 
 /** view は公開リンクから来た閲覧専用の接続。盤面は受け取るが、こちらからは何も変えられない */
@@ -48,16 +49,7 @@ export class BoardRoom extends DurableObject<Bindings> {
 
   /** エージェント向け: 座標は親からの相対値、w/h は実寸（未計測なら概算） */
   async snapshot() {
-    const sizeOf = this.sizeOf();
-    return {
-      version: this.version,
-      elements: this.board.elements.map((e) => {
-        const { width, height } = sizeOf(e);
-        const { w: _w, h: _h, ...rest } = e as El & { h?: number };
-        return { ...rest, x: Math.round(e.x ?? 0), y: Math.round(e.y ?? 0), w: Math.round(width), h: Math.round(height) };
-      }),
-      edges: this.board.edges,
-    };
+    return { version: this.version, ...agentSnapshot(this.board, this.sizeOf()) };
   }
 
   /** エージェントの操作。自動配置まで終わってから返す */
