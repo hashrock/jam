@@ -3,6 +3,7 @@ import { absPos } from '../board/geometry'
 import type { Pos } from '../board/layout'
 import type { Board, Edge, El } from '../board/model'
 import { descendants, newId, type Op } from '../board/ops'
+import { isUrlOnly } from '../board/url'
 
 const MARK = 'jam/clipboard@1'
 
@@ -52,7 +53,7 @@ export function pasteOps(text: string, board: Board, at: Pos): { ops: Op[]; root
     const t = text.trim()
     if (!t) return { ops: [], roots: [] }
     const id = fresh('n')
-    const op: Op = /^https?:\/\/\S+$/.test(t)
+    const op: Op = isUrlOnly(t)
       ? { op: 'create', type: 'link', id, url: t, title: '', x: Math.round(at.x), y: Math.round(at.y) }
       : { op: 'create', type: 'note', id, text: t, x: Math.round(at.x), y: Math.round(at.y) }
     return { ops: [op], roots: [id] }

@@ -9,6 +9,7 @@ import {
   type LayoutMode,
   type Patch,
 } from './model.ts'
+import { isWebUrl } from './url.ts'
 
 export type Op =
   | ({ op: 'create'; type: ElType; id?: string } & Record<string, unknown>)
@@ -105,9 +106,6 @@ export function withIds(board: Board, ops: Op[]): Op[] {
     return op
   })
 }
-
-/** リンクとして開いてよい URL か（javascript: などを入れさせない） */
-export const isWebUrl = (url: string) => /^https?:\/\//i.test(url)
 
 function validate(el: El, map: Map<string, El>, all: El[]) {
   if (el.color && !COLOR_NAMES.includes(el.color as Color))

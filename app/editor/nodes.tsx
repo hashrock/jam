@@ -8,7 +8,7 @@ import {
 } from '@xyflow/react'
 import { type KeyboardEvent, type ReactNode, useState } from 'react'
 import { COLORS, DEFAULT_COLOR, type El } from '../board/model'
-import { isWebUrl } from '../board/ops'
+import { isWebUrl, normalizeUrl, URL_RE } from '../board/url'
 import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState } from './store'
 
 export type ElNode = Node<{ el: El }>
@@ -18,7 +18,7 @@ export type ElNode = Node<{ el: El }>
 
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+)/g
+  const re = new RegExp(String.raw`(\*\*[^*]+\*\*|` + '`[^`]+`|' + URL_RE.source + ')', 'g')
   let last = 0
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index))
@@ -173,11 +173,7 @@ function TaskNode({ data: { el }, selected }: NodeProps<ElNode>) {
 
 function LinkEditor({ el }: { el: El & { type: 'link' } }) {
   const [draft, setDraft] = useState({ title: el.title ?? '', url: el.url })
-  // 「example.com/foo」のようにスキームを省いたら https:// を補う
-  const done = () => {
-    const url = draft.url.trim()
-    commit(el.id, { ...draft, url: url && !/^[a-z][a-z0-9+.-]*:/i.test(url) ? `https://${url}` : url })
-  }
+  const done = () => commit(el.id, { ...draft, url: normalizeUrl(draft.url) })
   return (
     <div
       className="link-form nodrag"
