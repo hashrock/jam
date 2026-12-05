@@ -1,5 +1,5 @@
 // エージェント向けのツール定義。ページの WebMCP とサーバーのリモート MCP で共有する
-import { COLOR_NAMES } from './model'
+import { COLOR_NAMES } from './model.ts'
 
 export const APPLY_DOC = `Apply a batch of operations to a jam board atomically (one undo step). If any op is invalid, nothing changes and the error names the failing op.
 
@@ -57,6 +57,18 @@ export const pageTools = [
 
 const BOARD_ID = { type: 'string', description: 'board id from list_boards or create_board' } as const
 
+type PageTool = (typeof pageTools)[number]
+
+/** ページのツールを、board_id で対象のボードを選ぶサーバー用のツールにする */
+const withBoardId = <T extends PageTool>(tool: T) => ({
+  ...tool,
+  inputSchema: {
+    type: 'object',
+    properties: { board_id: BOARD_ID, ...tool.inputSchema.properties },
+    required: ['board_id', ...('required' in tool.inputSchema ? tool.inputSchema.required : [])],
+  },
+})
+
 /** リモート MCP（/mcp）のツール。ユーザーの全ボードが対象 */
 export const serverTools = [
   {
@@ -71,17 +83,7 @@ export const serverTools = [
       'Create a new empty board and return its id and url. Tell the user the url so they can open it; edits appear live in their browser.',
     inputSchema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
   },
-  {
-    name: 'get_board',
-    description: GET_BOARD_DOC,
-    inputSchema: { type: 'object', properties: { board_id: BOARD_ID }, required: ['board_id'] },
-    annotations: { readOnlyHint: true },
-  },
-  {
-    name: 'apply',
-    description: APPLY_DOC,
-    inputSchema: { type: 'object', properties: { board_id: BOARD_ID, ops: OPS_SCHEMA }, required: ['board_id', 'ops'] },
-  },
+  ...pageTools.map(withBoardId),
 ] as const
 
 export const MCP_INSTRUCTIONS = `jam is a whiteboard (a minimal FigJam) for laying out code summaries, issue/PR links, TODOs with dependencies and design diagrams for the user. The user watches and edits the same board in their browser in real time.
