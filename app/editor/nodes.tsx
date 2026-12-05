@@ -6,7 +6,7 @@ import {
   type Node,
   Position,
 } from '@xyflow/react'
-import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from 'react'
 import { COLORS, DEFAULT_COLOR, type El } from '../board/model'
 import { isWebUrl, normalizeUrl, URL_RE } from '../board/url'
 import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState } from './store'
@@ -140,23 +140,52 @@ const colorOf = (el: El) => COLORS[el.color ?? DEFAULT_COLOR[el.type] ?? 'white'
 // ---------------------------------------------------------------------------
 // nodes
 
-function NoteNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  const c = colorOf(el)
+type ElOf<T extends El['type']> = Extract<El, { type: T }>
+
+/** 要素の種類ごとのノード。型の合わない要素は描かない（React Flow の type と el.type は一致しているはず） */
+function typedNode<T extends El['type']>(type: T, Comp: (p: { el: ElOf<T>; selected: boolean }) => ReactNode) {
+  const TypedNode = ({ data: { el }, selected }: NodeProps<ElNode>) =>
+    el.type === type ? <Comp el={el as ElOf<T>} selected={!!selected} /> : null
+  TypedNode.displayName = `${type[0].toUpperCase()}${type.slice(1)}Node`
+  return TypedNode
+}
+
+/** ノードの外枠。接続用のハンドルと、選択中の幅リサイズを付ける */
+function NodeFrame({
+  el,
+  selected,
+  resizable = true,
+  className,
+  style,
+  children,
+}: {
+  el: El
+  selected: boolean
+  resizable?: boolean
+  className?: string
+  style?: CSSProperties
+  children: ReactNode
+}) {
   return (
-    <div className="el note" style={{ background: c.bg }}>
-      <EditableText el={el} field="text" md />
+    <div className={['el', el.type, className].filter(Boolean).join(' ')} style={style}>
+      {children}
       <Handles />
-      {selected && <WidthResizer id={el.id} />}
+      {resizable && selected && <WidthResizer id={el.id} />}
     </div>
   )
 }
 
-function TaskNode({ data: { el }, selected }: NodeProps<ElNode>) {
+const NoteNode = typedNode('note', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected} style={{ background: colorOf(el).bg }}>
+    <EditableText el={el} field="text" md />
+  </NodeFrame>
+))
+
+const TaskNode = typedNode('task', ({ el, selected }) => {
   const readOnly = useBoardState((s) => s.readOnly)
-  if (el.type !== 'task') return null
   const c = colorOf(el)
   return (
-    <div className={`el task ${el.done ? 'done' : ''}`} style={{ background: c.bg, borderColor: c.border }}>
+    <NodeFrame el={el} selected={selected} className={el.done ? 'done' : ''} style={{ background: c.bg, borderColor: c.border }}>
       <input
         type="checkbox"
         className="nodrag"
@@ -165,13 +194,11 @@ function TaskNode({ data: { el }, selected }: NodeProps<ElNode>) {
         onChange={(e) => tryCommit([{ op: 'update', id: el.id, done: e.target.checked }])}
       />
       <EditableText el={el} field="text" md />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+    </NodeFrame>
   )
-}
+})
 
-function LinkEditor({ el }: { el: El & { type: 'link' } }) {
+function LinkEditor({ el }: { el: ElOf<'link'> }) {
   const [draft, setDraft] = useState({ title: el.title ?? '', url: el.url })
   const done = () => commit(el.id, { ...draft, url: normalizeUrl(draft.url) })
   return (
@@ -186,10 +213,9 @@ function LinkEditor({ el }: { el: El & { type: 'link' } }) {
   )
 }
 
-function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
+const LinkNode = typedNode('link', ({ el, selected }) => {
   const editing = useEditing(el.id)
   const readOnly = useBoardState((s) => s.readOnly)
-  if (el.type !== 'link') return null
   const c = colorOf(el)
   let host = el.url
   try {
@@ -199,7 +225,7 @@ function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
     // URL として不正ならそのまま表示
   }
   return (
-    <div className="el link" style={{ background: c.bg, borderColor: c.border }}>
+    <NodeFrame el={el} selected={selected} style={{ background: c.bg, borderColor: c.border }}>
       {editing ? (
         <LinkEditor el={el} />
       ) : (
@@ -212,22 +238,16 @@ function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
           )}
         </>
       )}
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+    </NodeFrame>
   )
-}
+})
 
-function BoxNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'box') return null
+const BoxNode = typedNode('box', ({ el, selected }) => {
   const c = colorOf(el)
   const shape = el.shape ?? 'round'
   const svgShape = shape === 'diamond' || shape === 'db'
   return (
-    <div
-      className={`el box box-${shape}`}
-      style={svgShape ? undefined : { background: c.bg, borderColor: c.border }}
-    >
+    <NodeFrame el={el} selected={selected} className={`box-${shape}`} style={svgShape ? undefined : { background: c.bg, borderColor: c.border }}>
       {svgShape && (
         <svg className="box-bg" viewBox="0 0 100 100" preserveAspectRatio="none">
           {shape === 'diamond' ? (
@@ -241,39 +261,33 @@ function BoxNode({ data: { el }, selected }: NodeProps<ElNode>) {
         </svg>
       )}
       <EditableText el={el} field="text" />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+    </NodeFrame>
   )
-}
+})
 
-function CodeNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'code') return null
-  return (
-    <div className="el code">
-      <div className="code-lang">{el.lang ?? 'code'}</div>
-      <EditableText el={el} field="code" />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
-  )
-}
+const CodeNode = typedNode('code', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected}>
+    <div className="code-lang">{el.lang ?? 'code'}</div>
+    <EditableText el={el} field="code" />
+  </NodeFrame>
+))
 
-function TextNode({ data: { el } }: NodeProps<ElNode>) {
-  if (el.type !== 'text') return null
-  return (
-    <div className={`el text tsize-${el.size ?? 'md'}`}>
-      <EditableText el={el} field="text" />
-      <Handles />
-    </div>
-  )
-}
+const TextNode = typedNode('text', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected} resizable={false} className={`tsize-${el.size ?? 'md'}`}>
+    <EditableText el={el} field="text" />
+  </NodeFrame>
+))
 
-function SectionNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'section') return null
+// セクションは幅だけでなく高さも変えられる（位置も変わりうる）ので、専用のリサイズを使う
+const SectionNode = typedNode('section', ({ el, selected }) => {
   const c = colorOf(el)
   return (
-    <div className="el section" style={{ background: c.section, borderColor: selected ? undefined : c.border }}>
+    <NodeFrame
+      el={el}
+      selected={selected}
+      resizable={false}
+      style={{ background: c.section, borderColor: selected ? undefined : c.border }}
+    >
       <NodeResizer
         isVisible={selected}
         minWidth={200}
@@ -288,10 +302,9 @@ function SectionNode({ data: { el }, selected }: NodeProps<ElNode>) {
       <div className="section-title" style={{ background: c.bg }}>
         <EditableText el={el} field="title" />
       </div>
-      <Handles />
-    </div>
+    </NodeFrame>
   )
-}
+})
 
 export const nodeTypes = {
   section: SectionNode,
