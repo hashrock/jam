@@ -6,10 +6,10 @@ import {
   type Node,
   Position,
 } from '@xyflow/react'
-import { type KeyboardEvent, type ReactNode, useState } from 'react'
-import { COLORS, DEFAULT_COLOR, type El } from '../board/model'
-import { isWebUrl } from '../board/ops'
-import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState } from './store'
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from 'react'
+import { COLORS, DEFAULT_COLOR, type El, ELEMENT_SPECS, type ElType } from '../board/model'
+import { isWebUrl, normalizeUrl, URL_RE } from '../board/url'
+import { commitOverlay, setEditing, setOverlay, tryCommit, useBoardState, useCanEdit } from './store'
 
 export type ElNode = Node<{ el: El }>
 
@@ -18,7 +18,7 @@ export type ElNode = Node<{ el: El }>
 
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+)/g
+  const re = new RegExp(String.raw`(\*\*[^*]+\*\*|` + '`[^`]+`|' + URL_RE.source + ')', 'g')
   let last = 0
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index))
@@ -59,6 +59,11 @@ function Markdown({ text }: { text: string }) {
 // ---------------------------------------------------------------------------
 // 編集
 
+/** 中身が空のときの案内。閲覧だけのときは何も出さない */
+function Placeholder() {
+  return useCanEdit() ? 'ダブルクリックで編集' : ''
+}
+
 function useEditing(id: string) {
   return useBoardState((s) => s.editing === id)
 }
@@ -91,9 +96,10 @@ function TextEditor({ value, onDone, className }: { value: string; onDone: (v: s
   )
 }
 
-function EditableText({ el, field, md }: { el: El; field: 'text' | 'title' | 'code'; md?: boolean }) {
+/** 要素の本文（ELEMENT_SPECS の contentField）を表示し、編集中なら入力欄にする */
+function EditableText({ el, md }: { el: El; md?: boolean }) {
   const editing = useEditing(el.id)
-  const readOnly = useBoardState((s) => s.readOnly)
+  const field = ELEMENT_SPECS[el.type].contentField
   const value = ((el as Record<string, unknown>)[field] as string | undefined) ?? ''
   if (editing)
     return (
@@ -104,7 +110,12 @@ function EditableText({ el, field, md }: { el: El; field: 'text' | 'title' | 'co
       />
     )
   if (field === 'code') return <pre className="code-body">{value}</pre>
-  if (!value) return <div className="placeholder">{readOnly ? '' : 'ダブルクリックで編集'}</div>
+  if (!value)
+    return (
+      <div className="placeholder">
+        <Placeholder />
+      </div>
+    )
   return md ? <Markdown text={value} /> : <div className="plain">{value}</div>
 }
 
@@ -140,44 +151,67 @@ const colorOf = (el: El) => COLORS[el.color ?? DEFAULT_COLOR[el.type] ?? 'white'
 // ---------------------------------------------------------------------------
 // nodes
 
-function NoteNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  const c = colorOf(el)
+type ElOf<T extends El['type']> = Extract<El, { type: T }>
+
+/** 要素の種類ごとのノード。型の合わない要素は描かない（React Flow の type と el.type は一致しているはず） */
+function typedNode<T extends El['type']>(type: T, Comp: (p: { el: ElOf<T>; selected: boolean }) => ReactNode) {
+  const TypedNode = ({ data: { el }, selected }: NodeProps<ElNode>) =>
+    el.type === type ? <Comp el={el as ElOf<T>} selected={!!selected} /> : null
+  TypedNode.displayName = `${type[0].toUpperCase()}${type.slice(1)}Node`
+  return TypedNode
+}
+
+/** ノードの外枠。接続用のハンドルと、選択中の幅リサイズを付ける */
+function NodeFrame({
+  el,
+  selected,
+  resizable = true,
+  className,
+  style,
+  children,
+}: {
+  el: El
+  selected: boolean
+  resizable?: boolean
+  className?: string
+  style?: CSSProperties
+  children: ReactNode
+}) {
   return (
-    <div className="el note" style={{ background: c.bg }}>
-      <EditableText el={el} field="text" md />
+    <div className={['el', el.type, className].filter(Boolean).join(' ')} style={style}>
+      {children}
       <Handles />
-      {selected && <WidthResizer id={el.id} />}
+      {resizable && selected && <WidthResizer id={el.id} />}
     </div>
   )
 }
 
-function TaskNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  const readOnly = useBoardState((s) => s.readOnly)
-  if (el.type !== 'task') return null
+const NoteNode = typedNode('note', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected} style={{ background: colorOf(el).bg }}>
+    <EditableText el={el} md />
+  </NodeFrame>
+))
+
+const TaskNode = typedNode('task', ({ el, selected }) => {
+  const canEdit = useCanEdit()
   const c = colorOf(el)
   return (
-    <div className={`el task ${el.done ? 'done' : ''}`} style={{ background: c.bg, borderColor: c.border }}>
+    <NodeFrame el={el} selected={selected} className={el.done ? 'done' : ''} style={{ background: c.bg, borderColor: c.border }}>
       <input
         type="checkbox"
         className="nodrag"
         checked={!!el.done}
-        disabled={readOnly}
+        disabled={!canEdit}
         onChange={(e) => tryCommit([{ op: 'update', id: el.id, done: e.target.checked }])}
       />
-      <EditableText el={el} field="text" md />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+      <EditableText el={el} md />
+    </NodeFrame>
   )
-}
+})
 
-function LinkEditor({ el }: { el: El & { type: 'link' } }) {
+function LinkEditor({ el }: { el: ElOf<'link'> }) {
   const [draft, setDraft] = useState({ title: el.title ?? '', url: el.url })
-  // 「example.com/foo」のようにスキームを省いたら https:// を補う
-  const done = () => {
-    const url = draft.url.trim()
-    commit(el.id, { ...draft, url: url && !/^[a-z][a-z0-9+.-]*:/i.test(url) ? `https://${url}` : url })
-  }
+  const done = () => commit(el.id, { ...draft, url: normalizeUrl(draft.url) })
   return (
     <div
       className="link-form nodrag"
@@ -190,10 +224,8 @@ function LinkEditor({ el }: { el: El & { type: 'link' } }) {
   )
 }
 
-function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
+const LinkNode = typedNode('link', ({ el, selected }) => {
   const editing = useEditing(el.id)
-  const readOnly = useBoardState((s) => s.readOnly)
-  if (el.type !== 'link') return null
   const c = colorOf(el)
   let host = el.url
   try {
@@ -203,12 +235,12 @@ function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
     // URL として不正ならそのまま表示
   }
   return (
-    <div className="el link" style={{ background: c.bg, borderColor: c.border }}>
+    <NodeFrame el={el} selected={selected} style={{ background: c.bg, borderColor: c.border }}>
       {editing ? (
         <LinkEditor el={el} />
       ) : (
         <>
-          <div className="link-title">{el.title || host || (readOnly ? '' : 'ダブルクリックで編集')}</div>
+          <div className="link-title">{el.title || host || <Placeholder />}</div>
           {el.url && (
             <a className="link-url nodrag" href={isWebUrl(el.url) ? el.url : undefined} target="_blank" rel="noreferrer">
               {host}
@@ -216,22 +248,16 @@ function LinkNode({ data: { el }, selected }: NodeProps<ElNode>) {
           )}
         </>
       )}
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+    </NodeFrame>
   )
-}
+})
 
-function BoxNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'box') return null
+const BoxNode = typedNode('box', ({ el, selected }) => {
   const c = colorOf(el)
   const shape = el.shape ?? 'round'
   const svgShape = shape === 'diamond' || shape === 'db'
   return (
-    <div
-      className={`el box box-${shape}`}
-      style={svgShape ? undefined : { background: c.bg, borderColor: c.border }}
-    >
+    <NodeFrame el={el} selected={selected} className={`box-${shape}`} style={svgShape ? undefined : { background: c.bg, borderColor: c.border }}>
       {svgShape && (
         <svg className="box-bg" viewBox="0 0 100 100" preserveAspectRatio="none">
           {shape === 'diamond' ? (
@@ -244,40 +270,34 @@ function BoxNode({ data: { el }, selected }: NodeProps<ElNode>) {
           )}
         </svg>
       )}
-      <EditableText el={el} field="text" />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
+      <EditableText el={el} />
+    </NodeFrame>
   )
-}
+})
 
-function CodeNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'code') return null
-  return (
-    <div className="el code">
-      <div className="code-lang">{el.lang ?? 'code'}</div>
-      <EditableText el={el} field="code" />
-      <Handles />
-      {selected && <WidthResizer id={el.id} />}
-    </div>
-  )
-}
+const CodeNode = typedNode('code', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected}>
+    <div className="code-lang">{el.lang ?? 'code'}</div>
+    <EditableText el={el} />
+  </NodeFrame>
+))
 
-function TextNode({ data: { el } }: NodeProps<ElNode>) {
-  if (el.type !== 'text') return null
-  return (
-    <div className={`el text tsize-${el.size ?? 'md'}`}>
-      <EditableText el={el} field="text" />
-      <Handles />
-    </div>
-  )
-}
+const TextNode = typedNode('text', ({ el, selected }) => (
+  <NodeFrame el={el} selected={selected} resizable={false} className={`tsize-${el.size ?? 'md'}`}>
+    <EditableText el={el} />
+  </NodeFrame>
+))
 
-function SectionNode({ data: { el }, selected }: NodeProps<ElNode>) {
-  if (el.type !== 'section') return null
+// セクションは幅だけでなく高さも変えられる（位置も変わりうる）ので、専用のリサイズを使う
+const SectionNode = typedNode('section', ({ el, selected }) => {
   const c = colorOf(el)
   return (
-    <div className="el section" style={{ background: c.section, borderColor: selected ? undefined : c.border }}>
+    <NodeFrame
+      el={el}
+      selected={selected}
+      resizable={false}
+      style={{ background: c.section, borderColor: selected ? undefined : c.border }}
+    >
       <NodeResizer
         isVisible={selected}
         minWidth={200}
@@ -290,13 +310,13 @@ function SectionNode({ data: { el }, selected }: NodeProps<ElNode>) {
         onResizeEnd={commitOverlay}
       />
       <div className="section-title" style={{ background: c.bg }}>
-        <EditableText el={el} field="title" />
+        <EditableText el={el} />
       </div>
-      <Handles />
-    </div>
+    </NodeFrame>
   )
-}
+})
 
+/** React Flow のノードの type = 要素の種類。種類を足したらここにも足す（足りなければ型エラー） */
 export const nodeTypes = {
   section: SectionNode,
   note: NoteNode,
@@ -305,4 +325,4 @@ export const nodeTypes = {
   box: BoxNode,
   code: CodeNode,
   text: TextNode,
-}
+} satisfies Record<ElType, unknown>

@@ -14,8 +14,12 @@ export const COLORS = {
 export type Color = keyof typeof COLORS
 export const COLOR_NAMES = Object.keys(COLORS) as Color[]
 
-export type Shape = 'rect' | 'round' | 'ellipse' | 'diamond' | 'db'
-export type TextSize = 'sm' | 'md' | 'lg' | 'xl'
+/** 図形（box）の形 */
+export const SHAPES = ['rect', 'round', 'ellipse', 'diamond', 'db'] as const
+export type Shape = (typeof SHAPES)[number]
+/** テキスト（text）の大きさ */
+export const TEXT_SIZES = ['sm', 'md', 'lg', 'xl'] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
 
 type Base = {
   id: string
@@ -65,15 +69,76 @@ export type Patch = {
   edges: Record<string, Edge | null>
 }
 
-export const DEFAULT_WIDTH: Record<ElType, number> = {
-  section: 640,
-  note: 240,
-  task: 280,
-  link: 280,
-  box: 160,
-  code: 420,
-  text: 0, // 0 = 内容に合わせる
+// ---------------------------------------------------------------------------
+// 要素の種類ごとの知識（サーバーとブラウザで共有する）。UI 側の表（ラベル・アイコン・ノード）は editor/ にある
+
+type ElOf<T extends ElType> = Extract<El, { type: T }>
+type OwnField<T extends ElType> = Exclude<keyof ElOf<T>, keyof Base | 'type'> & string
+
+export type ElementSpec<T extends ElType = ElType> = {
+  /** その種類だけが持つフィールド（create / update で受け付ける）。共通の parent, x, y, w, color は別 */
+  fields: readonly OwnField<T>[]
+  /** 本文のフィールド。create で省くと空文字になる */
+  contentField: OwnField<T>
+  /** 固定幅を持たないときの幅（0 = 内容に合わせる） */
+  defaultWidth: number
+  /** color を省いたときの色（無ければ白） */
+  defaultColor?: Color
+  /** エージェント向けの説明（tools.ts の APPLY_DOC に載る） */
+  doc: string
 }
+
+/** 並び順は APPLY_DOC の一覧の順 */
+export const ELEMENT_SPECS: { [T in ElType]: ElementSpec<T> } = {
+  section: {
+    fields: ['title', 'h'],
+    contentField: 'title',
+    defaultWidth: 640,
+    defaultColor: 'gray',
+    doc: 'container; put related items inside via parent',
+  },
+  note: {
+    fields: ['text'],
+    contentField: 'text',
+    defaultWidth: 240,
+    defaultColor: 'yellow',
+    doc: 'markdown-lite: "# heading", "- bullet", **bold**, `code`, URLs',
+  },
+  task: { fields: ['text', 'done'], contentField: 'text', defaultWidth: 280, defaultColor: 'white', doc: 'TODO item with checkbox' },
+  link: {
+    fields: ['url', 'title'],
+    contentField: 'url',
+    defaultWidth: 280,
+    defaultColor: 'white',
+    doc: 'issue / PR / doc link (url must be http:// or https://)',
+  },
+  box: {
+    fields: ['text', 'shape'],
+    contentField: 'text',
+    defaultWidth: 160,
+    defaultColor: 'blue',
+    doc: `diagram node; shape: ${SHAPES.join(' | ')}`,
+  },
+  code: { fields: ['code', 'lang'], contentField: 'code', defaultWidth: 420, doc: '' },
+  text: {
+    fields: ['text', 'size'],
+    contentField: 'text',
+    defaultWidth: 0,
+    doc: `heading/label without background; size: ${TEXT_SIZES.join(' | ')}`,
+  },
+}
+
+export const EL_TYPES = Object.keys(ELEMENT_SPECS) as ElType[]
+
+/** 本文のフィールド名（種類ごと） */
+export type ContentField = (typeof ELEMENT_SPECS)[ElType]['contentField']
+
+const bySpec = <V>(f: (s: ElementSpec) => V) =>
+  Object.fromEntries(EL_TYPES.map((t) => [t, f(ELEMENT_SPECS[t] as ElementSpec)])) as Record<ElType, V>
+
+export const DEFAULT_WIDTH: Record<ElType, number> = bySpec((s) => s.defaultWidth)
+
+export const DEFAULT_COLOR: Partial<Record<ElType, Color>> = bySpec((s) => s.defaultColor)
 
 /** h を持たないセクションの高さ */
 export const DEFAULT_SECTION_HEIGHT = 400
@@ -83,14 +148,6 @@ export const sectionSize = (el: SectionEl): { width: number; height: number } =>
   width: el.w ?? DEFAULT_WIDTH.section,
   height: el.h ?? DEFAULT_SECTION_HEIGHT,
 })
-
-export const DEFAULT_COLOR: Partial<Record<ElType, Color>> = {
-  note: 'yellow',
-  task: 'white',
-  link: 'white',
-  box: 'blue',
-  section: 'gray',
-}
 
 export const emptyBoard = (): Board => ({ elements: [], edges: [] })
 

@@ -62,9 +62,7 @@ export class BoardRoom extends DurableObject<Bindings> {
 
   /** 公開をやめたときに、開いたままの閲覧タブを切る */
   async closeViewers() {
-    for (const ws of this.ctx.getWebSockets()) {
-      if ((ws.deserializeAttachment() as Attachment).view) ws.close(4403, "board unpublished");
-    }
+    for (const ws of this.ctx.getWebSockets()) if (this.att(ws).view) ws.close(4403, "board unpublished");
   }
 
   async destroy() {
@@ -97,7 +95,7 @@ export class BoardRoom extends DurableObject<Bindings> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const msg = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as ClientMessage;
-    const { client, view } = ws.deserializeAttachment() as Attachment;
+    const { client, view } = this.att(ws);
     if (this.deleted) {
       this.send(ws, { type: "deleted" });
       return ws.close(4404, "board deleted");
@@ -154,8 +152,7 @@ export class BoardRoom extends DurableObject<Bindings> {
     this.touch();
     if (needsPlacement(board)) {
       // 開いているタブ（primary）が実寸で配置するのを待ち、来なければサーバーが概算で配置する
-      const editors = this.ctx.getWebSockets().filter((ws) => !(ws.deserializeAttachment() as Attachment).view);
-      if (editors.length) await this.ctx.storage.setAlarm(Date.now() + PLACE_TIMEOUT);
+      if (this.editors().length) await this.ctx.storage.setAlarm(Date.now() + PLACE_TIMEOUT);
       else await this.placeOnServer();
     } else {
       this.waiters.splice(0).forEach((w) => w());
@@ -200,11 +197,18 @@ export class BoardRoom extends DurableObject<Bindings> {
 
   /** 最後に接続した編集タブを primary（自動配置の担当）にする。閲覧タブは担当しない */
   private announceRoles() {
-    const sockets = this.ctx
-      .getWebSockets()
-      .filter((ws) => ws.readyState === WebSocket.OPEN && !(ws.deserializeAttachment() as Attachment).view);
-    const latest = Math.max(...sockets.map((ws) => (ws.deserializeAttachment() as Attachment).at));
-    for (const ws of sockets) this.send(ws, { type: "role", primary: (ws.deserializeAttachment() as Attachment).at === latest });
+    const sockets = this.editors().filter((ws) => ws.readyState === WebSocket.OPEN);
+    const latest = Math.max(...sockets.map((ws) => this.att(ws).at));
+    for (const ws of sockets) this.send(ws, { type: "role", primary: this.att(ws).at === latest });
+  }
+
+  private att(ws: WebSocket): Attachment {
+    return ws.deserializeAttachment() as Attachment;
+  }
+
+  /** 編集できるタブ（閲覧専用の接続を除く） */
+  private editors(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => !this.att(ws).view);
   }
 
   private send(ws: WebSocket, msg: ServerMessage) {

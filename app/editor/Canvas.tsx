@@ -39,6 +39,7 @@ import {
   undo,
   useBoardState,
 } from './store'
+import { interactionMode } from './interaction'
 import { registerWebMcp } from './webmcp'
 
 const edgeTypes = { floating: FloatingEdge }
@@ -50,6 +51,42 @@ function isTyping(e: Event) {
 
 /** 1文字のショートカットでツールを切り替える（FigJam と同じ割り当て） */
 const TOOL_KEYS: Record<string, Tool> = { v: 'select', h: 'hand', s: 'note', r: 'box', t: 'text', S: 'section' }
+
+type KeyContext = { fitView: () => void }
+/** キーに当てはまれば処理して true を返す */
+type KeyBinding = (e: KeyboardEvent, ctx: KeyContext) => boolean
+const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey
+
+/** 閲覧だけのときも使えるキー */
+const VIEW_KEYS: KeyBinding[] = [
+  // ⇧1: 全体を表示
+  (e, { fitView }) => e.shiftKey && e.key === '!' && (fitView(), true),
+]
+
+/** 編集できるときだけのキー（VIEW_KEYS より先に見る） */
+const EDIT_KEYS: KeyBinding[] = [
+  (e) => {
+    if (!(isMod(e) && e.key.toLowerCase() === 'z')) return false
+    e.preventDefault()
+    if (e.shiftKey) redo()
+    else undo()
+    return true
+  },
+  (e) => {
+    if (!(isMod(e) && e.key.toLowerCase() === 'y')) return false
+    e.preventDefault()
+    redo()
+    return true
+  },
+  (e) => {
+    if (!(e.key === 'Enter' && getState().selected.size === 1)) return false
+    e.preventDefault()
+    setEditing([...getState().selected][0])
+    return true
+  },
+  (e) => e.key === 'Escape' && (setTool('select'), true),
+  (e) => !isMod(e) && !e.altKey && !!TOOL_KEYS[e.key] && (setTool(TOOL_KEYS[e.key]), true),
+]
 
 function toNode(raw: El, overlay: object | undefined, selected: boolean, measured: { width: number; height: number } | undefined): ElNode {
   const el = (overlay ? { ...raw, ...overlay } : raw) as El
@@ -80,6 +117,8 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
   const measured = useBoardState((s) => s.measured)
   const loaded = useBoardState((s) => s.loaded)
   const tool = useBoardState((s) => s.tool)
+  const mode = useMemo(() => interactionMode(readOnly, tool), [readOnly, tool])
+  const { canEdit } = mode
   const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow()
   const flowStore = useStoreApi()
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -195,7 +234,7 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
 
   // ツールバーからドラッグ＆ドロップで置く。セクションの上なら中に入れる
   const onDrop = (e: DragEvent) => {
-    if (readOnly) return
+    if (!mode.canEdit) return
     const type = e.dataTransfer.getData(DRAG_TYPE) as ElType
     if (!ELEMENT_TOOLS.some((t) => t.type === type)) return
     e.preventDefault()
@@ -205,10 +244,8 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
 
   // 要素のツールを選んだ後のクリックで、その場所に置いて選択ツールに戻る（FigJam と同じ）
   const placeAt = (e: MouseEvent) => {
-    if (readOnly) return false
-    const t = getState().tool
-    if (t === 'select' || t === 'hand') return false
-    placeElement(t, screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+    if (!mode.placing) return false
+    placeElement(mode.placing, screenToFlowPosition({ x: e.clientX, y: e.clientY }))
     setTool('select')
     return true
   }
@@ -240,10 +277,10 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
       if (!text) return
       e.preventDefault()
       e.clipboardData?.setData('text/plain', text)
-      if (e.type === 'cut' && !readOnly) tryCommit([...getState().selected].map((id) => ({ op: 'delete' as const, id })))
+      if (e.type === 'cut' && canEdit) tryCommit([...getState().selected].map((id) => ({ op: 'delete' as const, id })))
     }
     const paste = (e: ClipboardEvent) => {
-      if (isTyping(e) || readOnly) return
+      if (isTyping(e) || !canEdit) return
       const text = e.clipboardData?.getData('text/plain')
       if (!text) return
       e.preventDefault()
@@ -262,50 +299,31 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
       document.removeEventListener('cut', copy)
       document.removeEventListener('paste', paste)
     }
-  }, [screenToFlowPosition, readOnly])
+  }, [screenToFlowPosition, canEdit])
 
   const onPaneDoubleClick = (e: MouseEvent) => {
-    if (readOnly || !(e.target as HTMLElement).classList.contains('react-flow__pane') || getState().tool !== 'select') return
+    if (!mode.canCreateOnDoubleClick || !(e.target as HTMLElement).classList.contains('react-flow__pane')) return
     placeElement('note', screenToFlowPosition({ x: e.clientX, y: e.clientY }))
   }
 
   useEffect(() => {
+    const keys = canEdit ? [...EDIT_KEYS, ...VIEW_KEYS] : VIEW_KEYS
+    const ctx: KeyContext = { fitView: () => void fitView({ padding: 0.1, duration: 200 }) }
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e)) return
-      if (readOnly) {
-        if (e.shiftKey && e.key === '!') void fitView({ padding: 0.1, duration: 200 })
-        return
-      }
-      const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault()
-        if (e.shiftKey) redo()
-        else undo()
-      } else if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault()
-        redo()
-      } else if (e.key === 'Enter' && getState().selected.size === 1) {
-        e.preventDefault()
-        setEditing([...getState().selected][0])
-      } else if (e.key === 'Escape') {
-        setTool('select')
-      } else if (e.shiftKey && e.key === '!') {
-        void fitView({ padding: 0.1, duration: 200 })
-      } else if (!mod && !e.altKey && TOOL_KEYS[e.key]) {
-        setTool(TOOL_KEYS[e.key])
-      }
+      keys.some((k) => k(e, ctx))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [fitView, readOnly])
+  }, [fitView, canEdit])
 
   return (
     <div
       ref={canvasRef}
       className={[
         'canvas',
-        `tool-${tool === 'select' || tool === 'hand' ? tool : 'place'}`,
-        readOnly && 'read-only',
+        `tool-${mode.cursor}`,
+        !mode.canEdit && 'read-only',
         space && 'space-pan',
         panning && 'panning',
       ]
@@ -342,8 +360,8 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
         onMoveEnd={() => setPanning(false)}
         onPaneClick={placeAt}
         onNodeClick={(e) => placeAt(e)}
-        onNodeDoubleClick={(_, n) => !readOnly && setEditing(n.id)}
-        onEdgeDoubleClick={(_, e) => !readOnly && setEditing(e.id)}
+        onNodeDoubleClick={(_, n) => mode.canEdit && setEditing(n.id)}
+        onEdgeDoubleClick={(_, e) => mode.canEdit && setEditing(e.id)}
         onConnect={(c) => tryCommit([{ op: 'connect', from: c.source, to: c.target }])}
         onConnectEnd={(e, conn) => {
           // ハンドルではなくノード本体の上で離しても接続する
@@ -362,16 +380,14 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
         multiSelectionKeyCode={['Meta', 'Shift']}
         // FigJam と同じ: 左ドラッグは範囲選択、パンは中ボタン / Space + ドラッグ / 2本指スクロール / 手のひらツール、
         // ⌘・Ctrl + スクロールでズーム
-        selectionOnDrag={!readOnly && tool === 'select'}
+        selectionOnDrag={mode.canDrag}
         selectionMode={SelectionMode.Partial}
-        // 閲覧だけのときは、左ドラッグでそのまま見て回れるようにする
-        panOnDrag={readOnly || tool === 'hand' ? [0, 1] : [1]}
-        nodesDraggable={!readOnly && tool === 'select'}
-        nodesConnectable={!readOnly && tool === 'select'}
-        elementsSelectable={!readOnly && tool !== 'hand'}
-        // 閲覧だけのときはフォーカス枠も出さない（触れる物に見せない）
-        nodesFocusable={!readOnly}
-        edgesFocusable={!readOnly}
+        panOnDrag={mode.panButtons}
+        nodesDraggable={mode.canDrag}
+        nodesConnectable={mode.canConnect}
+        elementsSelectable={mode.canSelect}
+        nodesFocusable={mode.focusable}
+        edgesFocusable={mode.focusable}
         panOnScroll
         zoomActivationKeyCode={['Meta', 'Control']}
         zoomOnDoubleClick={false}
@@ -380,10 +396,10 @@ function Canvas({ menu }: { menu: React.ReactNode }) {
       >
         <Background gap={24} />
         <Controls position="bottom-right" showInteractive={false} />
-        {!readOnly && <SelectionBar />}
+        {mode.canEdit && <SelectionBar />}
       </ReactFlow>
       {menu}
-      {!readOnly && <Toolbar />}
+      {mode.canEdit && <Toolbar />}
       <ConnectionStatus />
     </div>
   )

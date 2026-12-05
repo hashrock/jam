@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Op } from '../board/ops'
 import { agentSnapshot } from '../board/snapshot'
-import { pageTools } from '../board/tools'
+import { pageTools, toolError } from '../board/tools'
 import { commit, getState, settled, sizeOf } from './store'
 
 /** エージェント向けの盤面。座標は親からの相対値、w/h は実寸 */
@@ -65,7 +65,7 @@ export function registerWebMcp(): () => void {
           try {
             return JSON.stringify(await call(t.name, input))
           } catch (e) {
-            return `error: ${(e as Error).message}`
+            return toolError(e)
           }
         }
         await mc.registerTool({ ...t, execute }, { signal: abort.signal })
