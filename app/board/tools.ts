@@ -86,5 +86,11 @@ export const serverTools = [
   ...pageTools.map(withBoardId),
 ] as const
 
+/**
+ * ツールの失敗をエージェントに返す文字列にする（ページの WebMCP とリモート MCP で共通）。
+ * DO の RPC 越しの例外は "Error: ops[0]: ..." のように前置きが付くので落とす
+ */
+export const toolError = (e: unknown) => `error: ${(e as Error).message.replace(/^Error: /, '')}`
+
 export const MCP_INSTRUCTIONS = `jam is a whiteboard (a minimal FigJam) for laying out code summaries, issue/PR links, TODOs with dependencies and design diagrams for the user. The user watches and edits the same board in their browser in real time.
 Typical flow: list_boards (or create_board) → get_board → apply. Always read a board before editing it, and prefer adding over rearranging what the user placed by hand.`

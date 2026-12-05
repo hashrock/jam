@@ -5,7 +5,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import type { Context } from "hono";
 import type { Op } from "./board/ops";
-import { MCP_INSTRUCTIONS, serverTools } from "./board/tools";
+import { MCP_INSTRUCTIONS, serverTools, toolError } from "./board/tools";
 import { boardUrl, createBoard, listBoards, loadOwnedBoard, room } from "./boards";
 import type { Env } from "./global.d";
 import type { SessionUser } from "./user";
@@ -56,8 +56,7 @@ export async function handleMcp(c: Context<Env>) {
       const result = await callTool(c, user, req.params.name, (req.params.arguments ?? {}) as Args);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (e) {
-      // DO の RPC 越しの例外は "Error: ops[0]: ..." のように前置きが付く
-      return { content: [{ type: "text", text: `error: ${(e as Error).message.replace(/^Error: /, "")}` }], isError: true };
+      return { content: [{ type: "text", text: toolError(e) }], isError: true };
     }
   });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

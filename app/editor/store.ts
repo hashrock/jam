@@ -241,36 +241,29 @@ export function commit(ops: Op[], opts: { record?: boolean } = {}): { ids: strin
   return { ids, done }
 }
 
+/** 失敗してもコンソールに出すだけにする。失敗したら undefined */
+function attempt<T>(label: string, f: () => T): T | undefined {
+  try {
+    return f()
+  } catch (e) {
+    console.warn(label, (e as Error).message)
+    return undefined
+  }
+}
+
 /** UI から使う: 失敗してもコンソールに出すだけ */
 export function tryCommit(ops: Op[], opts?: { record?: boolean }) {
-  try {
-    return commit(ops, opts).ids
-  } catch (e) {
-    console.warn('[jam]', (e as Error).message)
-    return []
-  }
+  return attempt('[jam]', () => commit(ops, opts).ids) ?? []
 }
 
 export function undo() {
   const h = past.pop()
-  if (!h) return
-  try {
-    commit([patchOp(h.before)], { record: false })
-    future.push(h)
-  } catch (e) {
-    console.warn('[jam] undo failed:', (e as Error).message)
-  }
+  if (h && attempt('[jam] undo failed:', () => commit([patchOp(h.before)], { record: false }))) future.push(h)
 }
 
 export function redo() {
   const h = future.pop()
-  if (!h) return
-  try {
-    commit([patchOp(h.after)], { record: false })
-    past.push(h)
-  } catch (e) {
-    console.warn('[jam] redo failed:', (e as Error).message)
-  }
+  if (h && attempt('[jam] redo failed:', () => commit([patchOp(h.after)], { record: false }))) past.push(h)
 }
 
 // ---------------------------------------------------------------------------
