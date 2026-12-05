@@ -1,7 +1,7 @@
 // 閲覧専用かどうかと選んでいるツールから、キャンバスで何ができるかを決める。
 // Canvas の React Flow の props とハンドラは、readOnly と tool を直接見ずにこれだけを見る
 import type { ElType } from '../board/model'
-import type { Tool } from './store'
+import type { Tool } from './state'
 
 export type InteractionMode = {
   /** 盤面を変えられる（置く・貼る・切り取る・消す・編集する・ショートカット） */
