@@ -1,15 +1,14 @@
 // 未配置の要素に座標を与え、保留中のレイアウト要求を実行する。
 // 寸法の測り方だけを外から渡す: ブラウザは実寸、サーバーは概算（estimateSize）。
 import { dag, flow, GAP, type Pos, SECTION_HEADER, SECTION_PAD, type Size } from './layout'
-import { type Board, DEFAULT_WIDTH, type El, type LayoutRequest } from './model'
+import { type Board, DEFAULT_WIDTH, type El, isPlaced, type LayoutRequest, sectionSize } from './model'
 import { type Coords, normalize, type Op } from './ops'
 
 export type SizeOf = (el: El) => Size
 
 /** セクションの寸法は要素自身が持つ。それ以外は計測/概算に任せる */
 export function withSectionSize(sizeOf: SizeOf): SizeOf {
-  return (el) =>
-    el.type === 'section' ? { width: el.w ?? DEFAULT_WIDTH.section, height: el.h ?? 400 } : sizeOf(el)
+  return (el) => (el.type === 'section' ? sectionSize(el) : sizeOf(el))
 }
 
 /** セクションを子要素が収まるまで広げる（縮めない）。祖先にも伝播する */
@@ -22,7 +21,7 @@ export function growSections(els: El[], sizeOf: SizeOf): El[] {
     let right = 0
     let bottom = 0
     for (const c of map.values()) {
-      if (c.parent !== s.id || c.x == null || c.y == null) continue
+      if (c.parent !== s.id || !isPlaced(c)) continue
       const sz = size(c)
       right = Math.max(right, c.x + sz.width)
       bottom = Math.max(bottom, c.y + sz.height)
@@ -42,11 +41,11 @@ function placeAtDepth(els: El[], atDepth: number, depth: (id: string) => number,
   const map = new Map(els.map((e) => [e.id, e]))
   const groups = new Map<string | undefined, El[]>()
   for (const e of els)
-    if ((e.x == null || e.y == null) && depth(e.id) === atDepth) groups.set(e.parent, [...(groups.get(e.parent) ?? []), e])
+    if (!isPlaced(e) && depth(e.id) === atDepth) groups.set(e.parent, [...(groups.get(e.parent) ?? []), e])
 
   const positions = new Map<string, Pos>()
   for (const [parent, items] of groups) {
-    const siblings = els.filter((e) => e.parent === parent && e.x != null && e.y != null)
+    const siblings = els.filter((e) => e.parent === parent && isPlaced(e))
     const rects = siblings.map((e) => ({ x: e.x!, y: e.y!, ...size(e) }))
     let origin: Pos
     let maxWidth: number

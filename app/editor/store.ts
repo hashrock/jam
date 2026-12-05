@@ -1,9 +1,9 @@
 // ブラウザ側の盤面。サーバー（BoardRoom）の正本に、まだ確認されていない自分の操作を重ねて表示する。
 import { useSyncExternalStore } from 'react'
 import { estimateSize, type Pos, type Size } from '../board/layout'
-import { type Board, DEFAULT_WIDTH, type El, type ElType, emptyBoard, needsPlacement, type Patch } from '../board/model'
+import { type Board, DEFAULT_WIDTH, type El, type ElType, emptyBoard, isPlaced, needsPlacement, type Patch } from '../board/model'
 import { applyOps, descendants, diff, type Op, patchOp, withIds } from '../board/ops'
-import { growSections, placeBoard, placementOp } from '../board/placement'
+import { growSections, placeBoard, placementOp, withSectionSize } from '../board/placement'
 import type { ClientMessage, ServerMessage } from '../board/protocol'
 
 type Overlay = Partial<{ x: number; y: number; w: number; h: number }>
@@ -150,7 +150,7 @@ function refreshHistory(after: Patch) {
   for (const h of [...past.slice(-10), ...future.slice(-10)]) {
     for (const [id, el] of Object.entries(after.elements)) {
       const rec = h.after.elements[id]
-      if (el && rec && (rec.x == null || rec.y == null)) h.after.elements[id] = el
+      if (el && rec && !isPlaced(rec)) h.after.elements[id] = el
     }
   }
 }
@@ -275,10 +275,10 @@ export function redo() {
 // ---------------------------------------------------------------------------
 // 寸法と自動配置（primary のタブだけが行う。結果は座標だけの上書きとして送る）
 
-export function sizeOf(el: El): Size {
-  if (el.type === 'section') return { width: el.w ?? DEFAULT_WIDTH.section, height: el.h ?? 400 }
-  return state.measured.get(el.id) ?? estimateSize(el, el.w ?? DEFAULT_WIDTH[el.type])
-}
+/** 要素の実寸。セクションは自身の w/h、それ以外は計測値（なければ概算） */
+export const sizeOf: (el: El) => Size = withSectionSize(
+  (el) => state.measured.get(el.id) ?? estimateSize(el, el.w ?? DEFAULT_WIDTH[el.type]),
+)
 
 let placeTimer: number | undefined
 let placeDeadline = 0
@@ -298,7 +298,7 @@ async function place() {
   if (placing) return schedulePlacement()
   const board = state.board
   if (!state.primary || !needsPlacement(board)) return
-  const unmeasured = board.elements.some((e) => (e.x == null || e.y == null) && e.type !== 'section' && !state.measured.has(e.id))
+  const unmeasured = board.elements.some((e) => !isPlaced(e) && e.type !== 'section' && !state.measured.has(e.id))
   // 測れない（バックグラウンドタブなど）ときは概算サイズで進める
   if (unmeasured && Date.now() < placeDeadline) return schedulePlacement()
   placeDeadline = 0

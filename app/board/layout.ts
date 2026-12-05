@@ -1,4 +1,4 @@
-import type { El } from './model'
+import { type El, sectionSize } from './model.ts'
 import { anchors, bezierAt, type Rect } from './route.ts'
 
 export type Size = { width: number; height: number }
@@ -237,7 +237,7 @@ function lineCount(text: string, avail: number, fontSize = FONT) {
 export function estimateSize(el: El, width: number): Size {
   switch (el.type) {
     case 'section':
-      return { width, height: el.h ?? 400 }
+      return sectionSize(el)
     case 'text': {
       const fs = { sm: 16, md: 24, lg: 40, xl: 64 }[el.size ?? 'md']
       const lines = el.text.split('\n')
